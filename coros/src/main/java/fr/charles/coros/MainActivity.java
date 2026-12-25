@@ -9,6 +9,7 @@ import com.chaquo.python.android.AndroidPlatform;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
+  static final String URL = "file:///android_asset/index.html";
   private WebView web, loginView;
   private final ExecutorService pool = Executors.newCachedThreadPool();
 
@@ -19,7 +20,19 @@ public class MainActivity extends Activity {
     web.getSettings().setJavaScriptEnabled(true);
     web.addJavascriptInterface(this, "Android");
     setContentView(web);
-    web.loadUrl("file:///android_asset/index.html");
+    if (android.os.Build.VERSION.SDK_INT >= 33)
+      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+    CheckJob.schedule(this);
+    String tab = getIntent().getStringExtra("tab");
+    web.loadUrl(tab == null || tab.isEmpty() ? URL : URL + "#" + tab);
+  }
+
+  // Notification touchée : ouvre l'onglet demandé (les nuits pour le sommeil)
+  @Override protected void onNewIntent(android.content.Intent i) {
+    super.onNewIntent(i);
+    String tab = i.getStringExtra("tab");
+    if (tab != null && !tab.isEmpty())
+      runOnUiThread(() -> web.evaluateJavascript("location.hash=" + org.json.JSONObject.quote(tab) + ";location.reload()", null));
   }
 
   // Appelé par la page : exécute une fonction de coros.py puis renvoie le résultat

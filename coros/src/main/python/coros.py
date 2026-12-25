@@ -1,13 +1,15 @@
 """Connexion à COROS (accès officiel MCP, OAuth) et lecture des données. Lecture seule."""
-import base64, datetime as dt, hashlib, json, math, os, queue, re, secrets, time
+import base64, datetime as dt, hashlib, json, math, os, queue, re, secrets, threading, time
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
 FILE = os.path.join(os.environ["HOME"], "coros_session.json")  # privé à l'application
+NOTIF_FILE = os.path.join(os.environ["HOME"], "coros_notif.json")  # derniers éléments déjà notifiés
 BACK = "http://localhost:8765/callback"
 session_id = None
 answer = queue.Queue()
+_lock = threading.Lock()  # un seul échange MCP à la fois (application + arrière-plan)
 
 
 def redirect(url):
@@ -118,21 +120,22 @@ def rpc(s, method, params=None, notify=False):
 
 def tool(name, args=None):
     global session_id
-    s = load()
-    if not s:
-        raise ValueError("Non connecté")
-    if time.time() > s["until"]:
-        ask_token(s, {"grant_type": "refresh_token", "refresh_token": s["refresh"]})
-        session_id = None
-    if not session_id:
-        rpc(s, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                              "clientInfo": {"name": "Coros Dashboard", "version": "1.0"}})
-        rpc(s, "notifications/initialized", notify=True)
-    text = "\n".join(c.get("text", "") for c in rpc(s, "tools/call", {"name": name, "arguments": args or {}})["content"])
-    if text.startswith('"'):
-        text = json.loads(text)
-    # Aucune position ni numéro de série n'est affiché
-    return "\n".join(l for l in text.split("\n") if not re.search("(?i)location|coordinates|latitude|longitude|serial", l))
+    with _lock:
+        s = load()
+        if not s:
+            raise ValueError("Non connecté")
+        if time.time() > s["until"]:
+            ask_token(s, {"grant_type": "refresh_token", "refresh_token": s["refresh"]})
+            session_id = None
+        if not session_id:
+            rpc(s, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                  "clientInfo": {"name": "Coros Dashboard", "version": "1.0"}})
+            rpc(s, "notifications/initialized", notify=True)
+        text = "\n".join(c.get("text", "") for c in rpc(s, "tools/call", {"name": name, "arguments": args or {}})["content"])
+        if text.startswith('"'):
+            text = json.loads(text)
+        # Aucune position ni numéro de série n'est affiché
+        return "\n".join(l for l in text.split("\n") if not re.search("(?i)location|coordinates|latitude|longitude|serial", l))
 
 
 def activities(activity, _):
@@ -314,11 +317,96 @@ def workout(activity, ident):
     return tool("queryWorkoutDetails", {"workoutId": ident})
 
 
+# ---------------------------------------------------------------- notifications
+def hm(sec):
+    """Durée en heures et minutes, ex. « 7 h 32 »."""
+    sec = int(sec or 0)
+    return f"{sec // 3600} h {sec % 3600 // 60:02d}"
+
+
+def activity_text(a):
+    """Texte d'une notification de nouvelle activité."""
+    parts = [SPORTS.get(a["type"], f"Sport {a['type']}")]
+    if a["km"]:
+        parts.append(f"{a['km']:.1f} km")
+    if a["sec"]:
+        parts.append(hm(a["sec"]))
+    line = " · ".join(parts)
+    return f"{a['name']}\n{line}" if a["name"] else line
+
+
+def night_text(n):
+    """Texte d'une notification de nuit."""
+    text = f"{n['label']} : {hm(n['total'])} de sommeil"
+    if n["score"] != "–":
+        text += f" · score {n['score']}/100 ({n['quality']})"
+    if n["start"] != "–" and n["end"] != "–":
+        text += f" · {n['start']} → {n['end']}"
+    return text
+
+
+def background(context):
+    """Appelé par Android environ toutes les 15 min : notifie chaque nouvelle activité et nouvelle nuit."""
+    if not load():
+        return
+    try:
+        with open(NOTIF_FILE) as f:
+            state = json.load(f)
+    except Exception:
+        state = {"acts": [], "night": "", "ready": False}
+    first = not state.get("ready")  # premier passage : on note l'existant sans notifier
+    notes, ok_acts = [], False
+    try:
+        acts = activities(None, None)
+        known = set(state.get("acts") or [])
+        new = [a for a in acts if a["id"] not in known]
+        state["acts"] = sorted(known | {a["id"] for a in acts})
+        ok_acts = True
+        if not first:
+            today = dt.date.today()
+            for a in new:
+                try:
+                    day = dt.date.fromisoformat(a["date"])
+                except ValueError:
+                    continue
+                if (today - day).days <= 2:  # pas de notification pour une activité ancienne
+                    notes.append((a["id"], "Nouvelle activité", activity_text(a)))
+    except Exception:
+        pass
+    try:
+        nights = get_nights(None, None)
+        if nights:
+            n = nights[0]
+            prev = state.get("night") or ""
+            state["night"] = max(prev, n["date"])
+            if prev and not first and n["date"] > prev:
+                notes.append(("sleep", "🌙 Ta nuit", night_text(n)))
+    except Exception:
+        pass
+    if ok_acts:
+        state["ready"] = True
+    try:
+        with open(NOTIF_FILE, "w") as f:
+            json.dump(state, f)
+    except Exception:
+        pass
+    if not notes:
+        return
+    from java import jclass
+    notifier = jclass("fr.charles.coros.Notifier")
+    for ident, title, text in notes:
+        try:
+            notifier.show(context, ident, title, text)
+        except Exception:
+            pass
+
+
 def logout(activity, _):
     global session_id
     session_id = None
-    if os.path.exists(FILE):
-        os.remove(FILE)
+    for f in (FILE, NOTIF_FILE):
+        if os.path.exists(f):
+            os.remove(f)
     return True
 
 
