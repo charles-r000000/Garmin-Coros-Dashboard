@@ -213,19 +213,31 @@ def health(activity):
     return [days[k] for k in sorted(days)]
 
 
-def fitness(activity, _):
-    """VO2max, allure au seuil, prévisions et FC au repos actuelle."""
-    text = tool("queryEvoLab") + "\n" + tool("queryDailyHealthData", {"days": 1})
+FITNESS_KEYS = (("Running Level", "Niveau course"), ("Threshold Pace", "Allure au seuil"),
+               ("Resting HR (current)", "FC au repos"), ("HRV Baseline", "VRC de référence"))
+PREDICTION_KEYS = (("VO2max", "VO₂max"), ("5 km Prediction", "Prévision 5 km"),
+                   ("10 km Prediction", "Prévision 10 km"), ("Half Marathon Prediction", "Prévision semi"),
+                   ("Marathon Prediction", "Prévision marathon"))
+
+
+def evo_values(keys, text):
+    """Valeurs EvoLab demandées, dans l'ordre de « keys »."""
     out = []
-    for key, label in (("VO2max", "VO₂max"), ("Running Level", "Niveau course"),
-                       ("Threshold Pace", "Allure au seuil"), ("5 km Prediction", "Prévision 5 km"),
-                       ("10 km Prediction", "Prévision 10 km"), ("Half Marathon Prediction", "Prévision semi"),
-                       ("Marathon Prediction", "Prévision marathon"), ("Resting HR (current)", "FC au repos"),
-                       ("HRV Baseline", "VRC de référence")):
+    for key, label in keys:
         m = re.search(r"(?<![\w ])" + re.escape(key) + r": *([^|\n]+)|\| *" + re.escape(key) + r": *([^|\n]+)", text)
         if m:
             out.append([label, (m[1] or m[2]).strip()])
     return out
+
+
+def fitness(activity, _):
+    """Niveau course, allure au seuil, FC au repos actuelle et VRC (onglet Santé)."""
+    return evo_values(FITNESS_KEYS, tool("queryEvoLab") + "\n" + tool("queryDailyHealthData", {"days": 1}))
+
+
+def predictions(activity, _):
+    """VO₂max et temps prévus sur 5 km, 10 km, semi-marathon et marathon (onglet Prévision)."""
+    return evo_values(PREDICTION_KEYS, tool("queryEvoLab"))
 
 
 def get_state(activity, _):
@@ -322,7 +334,7 @@ def connected(activity, _):
 
 def call(activity, name, arg):
     try:
-        fn = {f.__name__: f for f in (login, get_state, get_nights, fitness, detail, page, workout, logout)}[name]
+        fn = {f.__name__: f for f in (login, get_state, get_nights, fitness, predictions, detail, page, workout, logout)}[name]
         return json.dumps({"ok": fn(activity, arg)})
     except Exception as e:
         return json.dumps({"error": str(e)})

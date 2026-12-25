@@ -1,14 +1,28 @@
-# Garmin Dashboard (Android)
+# Garmin Dashboard et Coros Dashboard (Android)
 
+Deux applications personnelles dans un seul dépôt : **Garmin Dashboard** pour Garmin Connect et **Coros Dashboard** pour COROS.
+
+## Garmin Dashboard
 Application personnelle qui affiche les statistiques Garmin Connect : tableau de bord, forme, récap, records, entraînements, sommeil et notifications.
 
 **Projet non officiel, sans lien avec Garmin.** Il utilise la bibliothèque non officielle `garminconnect` (licence jointe), qui peut cesser de fonctionner.
 
+## Coros Dashboard
+Application personnelle qui affiche les statistiques COROS : tableau de bord, récap, records, entraînements, prévisions de course (5 km, 10 km, semi-marathon, marathon), VO₂max, santé et sommeil.
+
+**Projet non officiel, sans lien avec COROS.** Elle utilise l'accès officiel COROS (serveur MCP) avec une connexion OAuth faite dans l'application. La lecture est seule : aucune donnée n'est modifiée dans le compte COROS.
+
 ## Compiler
-Onglet **Actions** > **APK** > télécharger `GarminDashboard-apk`.
+Onglet **Actions** > **APK** > télécharger l'artefact :
+
+| Application | Artefact |
+|---|---|
+| Garmin Dashboard | `GarminDashboard-apk` |
+| Coros Dashboard | `CorosDashboard-apk` |
 
 ## Organisation
-| Fichier (dans `app/src/main`) | Rôle |
+### Garmin (`app/src/main`)
+| Fichier | Rôle |
 |---|---|
 | `assets/index.html` | interface |
 | `python/bridge.py` | lien Android et Python |
@@ -16,5 +30,14 @@ Onglet **Actions** > **APK** > télécharger `GarminDashboard-apk`.
 | `java/.../MainActivity.java` | écran |
 | `java/.../CheckJob.java`, `Notifier.java` | arrière-plan et notifications |
 
+### Coros (`coros/src/main`)
+| Fichier | Rôle |
+|---|---|
+| `assets/index.html` | interface (animation du logo, onglet Prévision) |
+| `python/coros.py` | connexion OAuth, lecture des données COROS (MCP) et prévisions |
+| `java/.../MainActivity.java` | écran et page de connexion COROS |
+
 ## Vie privée
 Le mot de passe n'est pas enregistré. Les jetons et les données restent sur le téléphone. Ne jamais les ajouter au dépôt.
+
+Pour COROS, la session (jetons OAuth) est gardée dans `coros_session.json`, dans l'espace privé de l'application. La position GPS et le numéro de série ne sont pas affichés.
