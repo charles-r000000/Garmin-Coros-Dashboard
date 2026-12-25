@@ -6,6 +6,8 @@ import requests
 
 FILE = os.path.join(os.environ["HOME"], "coros_session.json")  # privé à l'application
 NOTIF_FILE = os.path.join(os.environ["HOME"], "coros_notif.json")  # derniers éléments déjà notifiés
+SETTINGS_FILE = os.path.join(os.environ["HOME"], "coros_settings.json")
+DEFAULTS = {"watch": True, "popup": True, "interval": 10}  # mêmes réglages que Garmin
 BACK = "http://localhost:8765/callback"
 session_id = None
 answer = queue.Queue()
@@ -45,6 +47,29 @@ def load():
 def save(data):
     with open(FILE, "w") as f:
         json.dump(data, f)
+
+
+def load_settings():
+    """Réglages de l'application (mêmes clés que Garmin)."""
+    cfg = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE) as f:
+            d = json.load(f)
+        for k in DEFAULTS:
+            if k in d:
+                cfg[k] = d[k]
+    except Exception:
+        pass
+    return cfg
+
+
+def save_settings(activity, cfg):
+    """Enregistre les réglages cochés dans l'application."""
+    out = {"watch": bool(cfg.get("watch", True)), "popup": bool(cfg.get("popup", True)),
+           "interval": int(cfg.get("interval", 10))}
+    with open(SETTINGS_FILE, "w") as f:
+        json.dump(out, f)
+    return out
 
 
 def ask_token(s, form):
@@ -259,7 +284,7 @@ def get_state(activity, _):
         except Exception:
             pass  # la santé ne doit pas bloquer les activités
     out.sort(key=lambda a: a["date"])
-    return {"acts": out, "health": days, "cfg": {}, "connected": load() is not None}
+    return {"acts": out, "health": days, "cfg": load_settings(), "connected": load() is not None}
 
 
 INFOS = {"Workout Time": "Durée", "Distance": "Distance", "Average Pace": "Allure moyenne",
@@ -347,7 +372,8 @@ def night_text(n):
 
 def background(context):
     """Appelé par Android environ toutes les 15 min : notifie chaque nouvelle activité et nouvelle nuit."""
-    if not load():
+    cfg = load_settings()
+    if not cfg["watch"] or not load():
         return
     try:
         with open(NOTIF_FILE) as f:
@@ -362,7 +388,7 @@ def background(context):
         new = [a for a in acts if a["id"] not in known]
         state["acts"] = sorted(known | {a["id"] for a in acts})
         ok_acts = True
-        if not first:
+        if not first and cfg["popup"]:
             today = dt.date.today()
             for a in new:
                 try:
@@ -416,7 +442,7 @@ def connected(activity, _):
 
 def call(activity, name, arg):
     try:
-        fn = {f.__name__: f for f in (login, get_state, get_nights, predictions, detail, page, workout, logout)}[name]
+        fn = {f.__name__: f for f in (login, get_state, get_nights, predictions, save_settings, detail, page, workout, logout)}[name]
         return json.dumps({"ok": fn(activity, arg)})
     except Exception as e:
         return json.dumps({"error": str(e)})
