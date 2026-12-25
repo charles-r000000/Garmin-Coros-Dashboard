@@ -197,7 +197,7 @@ main{padding:0 12px 80px}
  <div class="pbar"><span>Mes entraînements</span><span class="demo" id="wnote"></span></div>
  <div class="wgrid"><div class="card" id="wlist"></div><div id="wdet"></div></div>
 </section>
-<section id="prev" hidden><div class="pbar"><span>Prévisions de course</span><span class="demo">Estimées par COROS · EvoLab</span></div><div class="kpis" id="pvo2"></div><h2 class="sec">Temps prévus</h2><div class="cards" id="pred"></div><p class="demo" id="pnote2" style="margin-top:14px"></p></section>
+<section id="prev" hidden><div class="pbar"><span>Prévision</span><span class="demo">Estimé par COROS · EvoLab</span></div><div class="kpis" id="pvo2"></div><div class="tiles" id="pevo" style="margin-top:12px;--c:var(--ok)"></div><h2 class="sec">Temps prévus</h2><div class="cards" id="pred"></div><p class="demo" id="pnote2" style="margin-top:14px"></p></section>
 <section id="nuits" hidden><button class="send alt" onclick="show('sante')">← Santé</button><div id="nl"></div></section>
 <section id="sante" hidden><button class="send" onclick="show('nuits')" style="width:100%;margin-bottom:12px">🌙 Mes nuits de sommeil</button><div class="kpis" id="hk"></div><div class="card" id="hins" style="margin-top:16px"></div><div class="grid" id="hgrid"></div></section>
 <section id="set" hidden><div class="card" style="margin-top:16px"><h3>Compte COROS</h3><div class="form">
@@ -470,10 +470,8 @@ loadSplits=async a=>{const c=$('spcard');c.hidden=false;$('sph').textContent='D�
  $('spt').innerHTML='<table class="t">'+d.infos.map(([l,v])=>`<tr><td>${l}</td><td>${esc(v)}</td></tr>`).join('')+'</table>'+
  (d.laps.length?'<h3 style="margin-top:16px">Tours</h3><table class="t"><tr><th>Tour</th><th>Distance</th><th>Temps</th><th>'+(a.sport=='bike'?'km/h':'/km')+'</th><th>FC</th></tr>'+d.laps.map(l=>`<tr><td>${l.n}</td><td>${l.km.toFixed(2)}</td><td>${ms(l.sec)}</td><td>${!l.km||!l.sec?'–':a.sport=='bike'?(l.km*3600/l.sec).toFixed(1):ms(l.sec/l.km)}</td><td>${l.hr||'–'}</td></tr>`).join('')+'</table>':'')}catch(e){$('spt').textContent='Erreur : '+e}};
 const sante0=drawSante;
-drawSante=async()=>{sante0();hide('h2',true);hide('h5',true);
- [...$('hk').children].forEach(c=>c.hidden=c.querySelector('b').textContent.startsWith('–'));
- if(!$('evo'))$('hk').insertAdjacentHTML('beforebegin','<div class="tiles" id="evo" style="margin:0 0 12px;--c:var(--run)"></div>');
- try{const F=await pywebview.api.fitness();$('evo').innerHTML=F.map(([l,v])=>`<div class="tile"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}catch(e){$('evo').textContent='Erreur : '+e}};
+drawSante=()=>{sante0();hide('h2',true);hide('h5',true);
+ [...$('hk').children].forEach(c=>c.hidden=c.querySelector('b').textContent.startsWith('–'))};
 // liste des entraînements : toucher un nom affiche sa fiche
 const SP={Strength:'Musculation',Run:'Course',Running:'Course',Bike:'Vélo',Cycling:'Vélo','Trail Run':'Trail','Trail Running':'Trail',Swim:'Natation'};
 const sheet=t=>{const g=k=>(t.match(new RegExp('^\\s*'+k+': *(.*)$','m'))||[])[1]||'';
@@ -492,16 +490,20 @@ drawWK=async()=>{$('wdet').innerHTML='';$('wlist').textContent='Chargement…';
 drawSet=()=>{$('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter avec COROS'};
 $('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
 $('out').onclick=async()=>{await pywebview.api.logout();location.reload()};
-// onglet Prévision : VO₂max et temps prévus sur les distances de course
+// onglet Prévision : VO₂max, niveau, allure au seuil, temps prévus, FC au repos et VRC
+let PREV_SEQ=0;
 async function drawPrev(){
- $('pvo2').innerHTML='<div class="k"><span>Chargement…</span><b>–</b></div>';$('pred').innerHTML='';$('pnote2').textContent='';
+ const my=++PREV_SEQ;
+ $('pvo2').innerHTML='<div class="k"><span>Chargement…</span><b>–</b></div>';$('pevo').innerHTML='';$('pred').innerHTML='';$('pnote2').textContent='';
  try{
-  const F=await pywebview.api.predictions(),v=l=>(F.find(x=>x[0]==l)||[])[1],vo2=v('VO₂max');
+  const F=await pywebview.api.predictions();if(my!=PREV_SEQ)return;
+  const v=l=>(F.find(x=>x[0]==l)||[])[1],vo2=v('VO₂max');
   $('pvo2').innerHTML=vo2?`<div class="k"><span>VO₂max</span><b>${esc(vo2)}</b><small>Estimation COROS (EvoLab)</small></div>`:'';
+  $('pevo').innerHTML=['Niveau course','Allure au seuil','FC au repos','VRC de référence'].filter(l=>v(l)).map(l=>`<div class="tile"><span>${l}</span><b>${esc(v(l))}</b></div>`).join('');
   const P=[['5 km','Prévision 5 km','--run'],['10 km','Prévision 10 km','--run'],['Semi-marathon','Prévision semi','--bike'],['Marathon','Prévision marathon','--bike']];
   $('pred').innerHTML=P.map(([lab,key,c])=>{const x=v(key);return x?`<div class="rc" style="--c:var(${c})"><i class="bd"></i><small>${lab}</small><b>${esc(x)}</b></div>`:''}).join('')||'<p class="demo">Aucune prévision disponible pour le moment.</p>';
-  if(vo2||$('pred').querySelector('.rc'))$('pnote2').textContent='Ces prévisions sont calculées par COROS (EvoLab) à partir de tes activités et de ta condition physique.';
- }catch(e){$('pvo2').innerHTML='';$('pred').innerHTML='<p class="demo">'+esc(String(e).includes('Non connecté')?"Connecte ton compte COROS dans l'onglet Réglages, puis synchronise.":'Erreur : '+e)+'</p>'}
+  if(F.length)$('pnote2').textContent='Ces valeurs sont calculées par COROS (EvoLab) à partir de tes activités et de ta condition physique.';
+ }catch(e){if(my!=PREV_SEQ)return;$('pvo2').innerHTML='';$('pevo').innerHTML='';$('pred').innerHTML='<p class="demo">'+esc(String(e).includes('Non connecté')?"Connecte ton compte COROS dans l'onglet Réglages, puis synchronise.":'Erreur : '+e)+'</p>'}
 }
 // animation du logo, puis écran de chargement
 const splashGo=new Promise(r=>setTimeout(()=>{$('load').classList.add('go');r()},2400));
