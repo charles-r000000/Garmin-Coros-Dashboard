@@ -1,5 +1,5 @@
 """Connexion à COROS (accès officiel MCP, OAuth) et lecture des données. Lecture seule."""
-import base64, datetime as dt, hashlib, json, os, queue, re, secrets, time
+import base64, datetime as dt, hashlib, json, math, os, queue, re, secrets, time
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
@@ -253,10 +253,44 @@ def get_state(activity, _):
     return {"acts": out, "health": days, "cfg": {}, "connected": load() is not None}
 
 
+INFOS = {"Workout Time": "Durée", "Distance": "Distance", "Average Pace": "Allure moyenne",
+         "Moving Average Pace": "Allure en mouvement", "Average Speed": "Vitesse moyenne", "Steps": "Pas",
+         "Average Heart Rate": "FC moyenne", "Max Heart Rate": "FC max", "Average Cadence": "Cadence",
+         "Elevation Gain": "Dénivelé positif", "Calories": "Calories", "Training Load": "Charge",
+         "Average Power": "Puissance moyenne"}
+
+
+def fields(text):
+    """Transforme des lignes « Clé: valeur » en dictionnaire."""
+    return dict(re.findall(r"(?m)^\s*([A-Za-z][A-Za-z .]*?): *(.+?) *$", text))
+
+
+def laps(text, total):
+    """Tours lus dans le JSON de COROS (distance en cm). « total » : durée de l'activité en secondes."""
+    start = text.find('{"source"')
+    if start < 0:
+        return []
+    try:
+        groups = json.JSONDecoder().raw_decode(text[start:])[0]["lapGroups"]
+        rows = groups[0]["laps"]
+        raw = sum(r.get("time", 0) for r in rows)
+        # l'unité du temps n'est pas précisée : on prend celle qui colle à la durée totale
+        unit = min((1, 100, 1000), key=lambda u: abs(math.log(raw / u / total))) if raw and total else 1
+        return [{"n": r.get("lapIndex"), "km": r.get("distance", 0) / 100000,
+                 "sec": r.get("time", 0) / unit, "hr": r.get("avgHr", 0)} for r in rows]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return []
+
+
 def detail(activity, arg):
     ident, kind = arg.split("|")
     a = {"labelId": ident, "sportType": int(kind)}
-    return tool("queryActivitySummary", a) + "\n\n" + tool("queryActivityLapData", a)
+    values = fields(tool("queryActivitySummary", a))
+    total = 0
+    for part in values.get("Workout Time", "").split(":"):
+        total = total * 60 + int(part or 0)
+    return {"infos": [[fr, values[en]] for en, fr in INFOS.items() if en in values],
+            "laps": laps(tool("queryActivityLapData", a), total)}
 
 
 def page(activity, name):

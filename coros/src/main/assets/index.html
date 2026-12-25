@@ -119,6 +119,9 @@ main{padding:0 12px 80px}
 </style>
 </head>
 <body>
+<div id="load" style="position:fixed;inset:0;z-index:99;background:var(--bg,#0d131f);color:var(--fg,#fff);display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center">
+<div style="width:52px;height:52px;border-radius:50%;border:6px solid #8884;border-top-color:#ff4a40;animation:spin 1s linear infinite"></div><b>Chargement de tes données…</b></div>
+<style>@keyframes spin{to{transform:rotate(360deg)}}</style>
 <header>
  <div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="13" stroke="#ff4a40" stroke-width="4"/><path d="M9 19l5-6 4 4 5-6" stroke="var(--fg)" stroke-width="2.5"/></svg>Coros Dashboard</div>
  <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
@@ -164,7 +167,7 @@ main{padding:0 12px 80px}
  </div>
 </section>
 <section id="wk" hidden>
- <div class="pbar"><span>Mes entraînements les plus utilisés</span><span class="demo" id="wnote"></span></div>
+ <div class="pbar"><span>Mes entraînements</span><span class="demo" id="wnote"></span></div>
  <div class="wgrid"><div class="card" id="wlist"></div><div id="wdet"></div></div>
 </section>
 <section id="nuits" hidden><button class="send alt" onclick="show('sante')">← Santé</button><div id="nl"></div></section>
@@ -434,22 +437,34 @@ const cards=t=>t.split(/\n\s*\n/).filter(x=>x.replace(/[=\s-]/g,'')).map(x=>`<di
 async function fill(id,f,arg){$(id).innerHTML='<p class="demo">Chargement…</p>';try{$(id).innerHTML=cards(await pywebview.api[f](arg))}catch(e){$(id).innerHTML=cards('Erreur : '+e)}}
 // tours de l'activité affichée dans le récap
 loadSplits=async a=>{const c=$('spcard');c.hidden=false;$('sph').textContent='Détail et tours';$('spc').hidden=true;$('spsum').textContent='';
- $('spt').innerHTML='Chargement…';try{const t=await pywebview.api.detail(a.id+'|'+a.type);if(acts[RI]===a)$('spt').innerHTML=cards(t)}catch(e){$('spt').textContent='Erreur : '+e}};
+ $('spt').textContent='Chargement…';try{const d=await pywebview.api.detail(a.id+'|'+a.type);if(acts[RI]!==a)return;
+ const ms=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+ $('spt').innerHTML='<table class="t">'+d.infos.map(([l,v])=>`<tr><td>${l}</td><td>${esc(v)}</td></tr>`).join('')+'</table>'+
+ (d.laps.length?'<h3 style="margin-top:16px">Tours</h3><table class="t"><tr><th>Tour</th><th>Distance</th><th>Temps</th><th>'+(a.sport=='bike'?'km/h':'/km')+'</th><th>FC</th></tr>'+d.laps.map(l=>`<tr><td>${l.n}</td><td>${l.km.toFixed(2)}</td><td>${ms(l.sec)}</td><td>${!l.km||!l.sec?'–':a.sport=='bike'?(l.km*3600/l.sec).toFixed(1):ms(l.sec/l.km)}</td><td>${l.hr||'–'}</td></tr>`).join('')+'</table>':'')}catch(e){$('spt').textContent='Erreur : '+e}};
 const sante0=drawSante;
 drawSante=async()=>{sante0();hide('h2',true);hide('h5',true);
  [...$('hk').children].forEach(c=>c.hidden=c.querySelector('b').textContent.startsWith('–'));
  if(!$('evo'))$('hk').insertAdjacentHTML('beforebegin','<div class="tiles" id="evo" style="margin:0 0 12px;--c:var(--run)"></div>');
  try{const F=await pywebview.api.fitness();$('evo').innerHTML=F.map(([l,v])=>`<div class="tile"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}catch(e){$('evo').textContent='Erreur : '+e}};
 // liste des entraînements : toucher un nom affiche sa fiche
+const SP={Strength:'Musculation',Run:'Course',Running:'Course',Bike:'Vélo',Cycling:'Vélo','Trail Run':'Trail','Trail Running':'Trail',Swim:'Natation'};
+const sheet=t=>{const g=k=>(t.match(new RegExp('^\\s*'+k+': *(.*)$','m'))||[])[1]||'';
+ let J={};try{J=JSON.parse((t.match(/Course JSON:\s*(\{.*\})/)||[])[1]||'{}')}catch(e){}
+ const steps=Object.values(J).filter(Array.isArray).flat();
+ const flat=o=>Object.entries(o).map(([k,v])=>v&&typeof v=='object'?flat(v):k+' : '+v).join(' · ');
+ return `<div class="card" style="margin-top:12px"><h3>${esc(g('Name'))}</h3><table class="t">${[['Sport',SP[g('Sport')]||g('Sport')],['Durée estimée',g('Estimated Time')],['Description',g('Overview')]].filter(r=>r[1]).map(([l,v])=>`<tr><td>${l}</td><td>${esc(v)}</td></tr>`).join('')}</table>`+
+ (steps.length?'<h3 style="margin-top:16px">Étapes</h3>'+steps.map(x=>`<p>${esc(flat(x))}</p>`).join(''):'<p class="demo">COROS ne transmet pas le détail des exercices de cet entraînement.</p>')+'</div>'};
 drawWK=async()=>{$('wdet').innerHTML='';$('wlist').textContent='Chargement…';
- try{const x=await pywebview.api.page('train'),L=(x.match(/Workout ID: \d+/g)||[]).map(w=>({id:w.split(': ')[1],name:x.slice(0,x.indexOf(w)).trim().split('\n').pop()}));
- $('wlist').innerHTML=L.map(w=>`<button class="wi" data-i="${w.id}"><b>${esc(w.name)}</b></button>`).join('')||'Aucun entraînement trouvé.';
- document.querySelectorAll('.wi').forEach(b=>b.onclick=async()=>{await fill('wdet','workout',b.dataset.i);$('wdet').scrollIntoView({behavior:'smooth'})})}catch(e){$('wlist').textContent='Erreur : '+e}};
+ try{const x=await pywebview.api.page('train'),L=(x.match(/Workout ID: \d+/g)||[]).map((w,n,all)=>{const before=x.slice(n?x.indexOf(all[n-1])+all[n-1].length:0,x.indexOf(w));
+  const line=(before.match(/^\s*\d+\..*$/gm)||before.trim().split('\n')).pop().trim(),sp=(line.match(/\[([^\]]+)\]/)||[])[1];
+  return{id:w.split(': ')[1],name:line.replace(/\[[^\]]*\]/g,'').trim(),sp:SP[sp]||sp||''}});
+ $('wlist').innerHTML=L.map(w=>`<button class="wi" data-i="${w.id}"><b>${esc(w.name)}</b> <small>${esc(w.sp)}</small></button>`).join('')||'Aucun entraînement trouvé.';
+ document.querySelectorAll('.wi').forEach(b=>b.onclick=async()=>{$('wdet').textContent='Chargement…';try{$('wdet').innerHTML=sheet(await pywebview.api.workout(b.dataset.i))}catch(e){$('wdet').textContent='Erreur : '+e}$('wdet').scrollIntoView({behavior:'smooth'})})}catch(e){$('wlist').textContent='Erreur : '+e}};
 // compte : connexion, synchronisation, déconnexion
 drawSet=()=>{$('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter avec COROS'};
 $('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
 $('out').onclick=async()=>{await pywebview.api.logout();location.reload()};
-init().catch(e=>{setStatus('Erreur : '+e);show('set')});
+init().catch(e=>{setStatus('Erreur : '+e);show('set')}).finally(()=>$('load').remove());
 </script>
 </body>
 </html>
