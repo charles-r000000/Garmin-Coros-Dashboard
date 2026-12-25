@@ -1,0 +1,17 @@
+// Coros Dashboard : deuxième application du dépôt
+plugins { id 'com.android.application'; id 'com.chaquo.python' }
+android {
+  namespace 'fr.charles.coros'
+  compileSdk 35
+  // Même clé que l'application Garmin (recréée par GitHub depuis le secret)
+  if (file('../app/cle.p12').exists()) signingConfigs { debug { storeFile file('../app/cle.p12'); storePassword 'android'; keyAlias 'cle'; keyPassword 'android' } }
+  defaultConfig {
+    applicationId 'fr.charles.coros'
+    minSdk 26
+    targetSdk 34
+    versionCode 1
+    versionName '1.0'
+    ndk { abiFilters 'arm64-v8a' }
+  }
+}
+chaquopy { defaultConfig { version '3.11'; pip { install 'requests' } } }

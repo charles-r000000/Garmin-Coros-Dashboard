@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Interface : un menu, puis une fonction par onglet -->
+<style>
+body{margin:0;background:#101418;color:#eef2f5;font:15px sans-serif;padding:12px}h1{font-size:22px;margin:4px 0 10px;color:#ff5a4f}
+nav,#per{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}button{background:#1b2229;color:inherit;border:1px solid #2b353f;border-radius:10px;padding:9px 12px;font:inherit;white-space:nowrap}
+button.on{background:#ff5a4f;color:#fff}.card{display:block;width:100%;box-sizing:border-box;text-align:left;background:#1b2229;border-radius:12px;padding:12px;margin-bottom:10px;white-space:pre-wrap}
+.k{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.k b{display:block;font-size:22px}.bar{height:8px;background:#ff5a4f;border-radius:4px;margin:3px 0 9px}
+</style>
+<h1>Coros Dashboard</h1><nav id="nav"></nav><main id="m"></main>
+<script>
+const $=i=>document.getElementById(i),P={};let n=0,acts=null,days=30,tab='dash';
+const done=(i,r)=>{P[i](r);delete P[i]};
+const py=(f,a='')=>new Promise((ok,ko)=>{P[++n]=r=>r.error?ko(r.error):ok(r.ok);Android.call(n,f,a)});
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const cards=t=>t.split(/\n\s*\n/).filter(x=>x.replace(/[=\s-]/g,'')).map(x=>`<div class="card">${esc(x.replace(/^=+$/gm,''))}</div>`).join('');
+const hm=s=>Math.floor(s/3600)+' h '+String(Math.floor(s%3600/60)).padStart(2,'0');
+const TABS={dash:'Tableau de bord',acts:'Activités',records:'Records',train:'Entraînements',sleep:'Sommeil',health:'Forme'};
+function back(){const b=document.createElement('button');b.textContent='← Retour';b.onclick=()=>show(tab);$('m').prepend(b);scrollTo(0,0)}
+async function show(t){
+ tab=t;document.querySelectorAll('#nav button').forEach(b=>b.className=b.dataset.t==t?'on':'');
+ const m=$('m');m.innerHTML='Chargement…';
+ try{
+  if(t=='dash'||t=='acts'){acts=acts||await py('activities');if(tab!=t)return;t=='dash'?dash():list()}
+  else{const x=await py('page',t);if(tab!=t)return;m.innerHTML=cards(x);
+   if(t=='train')(x.match(/Workout ID: \d+/g)||[]).forEach(w=>{const b=document.createElement('button');b.className='card';const name=x.slice(0,x.indexOf(w)).trim().split('\n').pop();b.textContent='Voir : '+name;b.onclick=async()=>{m.innerHTML=cards(await py('workout',w.split(': ')[1]));back()};m.prepend(b)})}
+ }catch(e){m.innerHTML=cards('Erreur : '+e)}
+}
+function dash(){
+ const min=new Date(Date.now()-days*864e5).toISOString().slice(0,10),a=acts.filter(x=>x.date>=min),sum=k=>a.reduce((s,x)=>s+x[k],0),g={};
+ a.forEach(x=>{const k=days>30?x.date.slice(0,7):x.date;g[k]=(g[k]||0)+x.sec});const max=Math.max(1,...Object.values(g));
+ $('m').innerHTML=`<div id="per">${[[7,'7 derniers jours'],[30,'30 derniers jours'],[182,'6 derniers mois'],[365,'Dernière année']].map(([d,l])=>`<button data-d="${d}" class="${d==days?'on':''}">${l}</button>`).join('')}</div>
+ <div class="k"><div class="card"><b>${sum('km').toFixed(0)}</b>km</div><div class="card"><b>${hm(sum('sec'))}</b>temps</div><div class="card"><b>${a.length}</b>séances</div></div>
+ <div class="card">${Object.keys(g).sort().map(k=>`${k} · ${hm(g[k])}<div class="bar" style="width:${g[k]/max*100}%"></div>`).join('')||'Aucune activité sur la période.'}</div>`;
+ document.querySelectorAll('#per button').forEach(b=>b.onclick=()=>{days=+b.dataset.d;dash()});
+}
+function list(){
+ $('m').innerHTML=acts.map((a,i)=>`<button class="card" data-i="${i}"><b>${esc(a.name)}</b> · ${a.date}\n${a.km} km · ${hm(a.sec)} ›</button>`).join('')||'Aucune activité.';
+ document.querySelectorAll('#m button').forEach(b=>b.onclick=async()=>{const a=acts[+b.dataset.i];$('m').innerHTML='Chargement…';try{$('m').innerHTML=cards(a.text+'\n\n'+await py('detail',a.id+'|'+a.type))}catch(e){$('m').innerHTML=cards(a.text)}back()});
+}
+async function start(){
+ if(await py('connected')){
+  $('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('')+'<button id="out">Déconnexion</button>';
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>show(b.dataset.t));
+  $('out').onclick=async()=>{await py('logout');acts=null;$('nav').innerHTML='';start()};show('dash');
+ }else{
+  $('m').innerHTML='<button class="card on" id="in">Se connecter avec COROS</button><div id="msg"></div>';
+  $('in').onclick=async()=>{$('msg').textContent='Connecte-toi dans le navigateur, puis reviens ici.';try{await py('login');start()}catch(e){$('msg').textContent='Erreur : '+e}};
+ }
+}
+start();
+</script>
