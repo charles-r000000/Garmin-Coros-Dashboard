@@ -290,6 +290,31 @@ class Api:
         email = gc.EMAIL_FILE.read_text().strip() if gc.EMAIL_FILE.exists() else ""
         return {"acts": act_list(self._df), "health": health_list(self._hf), "cfg": self._cfg, "email": email}
 
+    # temps prévus en course et VO₂max (onglet Prévision)
+    def get_predictions(self):
+        out, vo2 = [], None
+        if not self._df.empty and self._df.vo2.notna().any():
+            vo2 = round(float(self._df.vo2.dropna().iloc[-1]), 1)
+        try:
+            g = Garmin()
+            g.login(str(gc.TOKENS))
+            try:
+                m = (g.get_max_metrics_latest() or {}).get("generic") or {}
+                v = m.get("vo2MaxPreciseValue") or m.get("vo2MaxValue")
+                if v:
+                    vo2 = round(float(v), 1)
+            except Exception:
+                pass
+            r = g.get_race_predictions() or {}
+            for key, label in (("time5K", "5 km"), ("time10K", "10 km"),
+                               ("timeHalfMarathon", "Semi-marathon"), ("timeMarathon", "Marathon")):
+                sec = r.get(key)
+                if sec:
+                    out.append([label, gc.fmt_time(float(sec))])
+        except Exception:
+            pass
+        return ([['VO₂max', f'{vo2:g}']] if vo2 is not None else []) + out
+
     # télécharge les données Garmin
     def sync(self, email, pwd):
         def work():

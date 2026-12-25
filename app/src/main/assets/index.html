@@ -121,9 +121,35 @@ main{padding:0 12px 80px}
 </style>
 </head>
 <body>
+<div id="load">
+ <div id="splash" aria-hidden="true">
+  <svg class="splogo" viewBox="0 0 32 32" aria-hidden="true">
+   <circle cx="16" cy="16" r="12" fill="none" stroke="var(--bike)" stroke-width="3" stroke-linecap="round" stroke-dasharray="56 76" transform="rotate(-90 16 16)"/>
+   <circle cx="16" cy="16" r="12" fill="none" stroke="var(--run)" stroke-width="3" stroke-linecap="round" stroke-dasharray="19 76" stroke-dashoffset="-56" transform="rotate(-90 16 16)"/>
+   <path d="M11 21v-4M16 21v-7M21 21v-10" fill="none" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/>
+  </svg>
+  <b class="sptitle">Garmin Dashboard</b>
+ </div>
+</div>
+<style>
+#load{position:fixed;inset:0;z-index:99;background:var(--bg,#0d131f);color:var(--fg,#fff);display:flex;align-items:center;justify-content:center;transition:opacity .4s}
+#load.out{opacity:0;pointer-events:none}
+#splash{display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center}
+.splogo{width:128px;height:128px;overflow:visible;filter:drop-shadow(0 0 18px #f0612a55);animation:pulse 1.6s ease-in-out 1.4s infinite}
+.splogo circle:first-child{animation:garc1 1s cubic-bezier(.7,0,.3,1) both}
+.splogo circle:nth-child(2){animation:garc2 1s .25s cubic-bezier(.7,0,.3,1) both}
+.splogo path{animation:gbars .8s .6s cubic-bezier(.7,0,.3,1) both}
+.sptitle{font:800 26px "Barlow Condensed",sans-serif;letter-spacing:.04em;animation:rise .6s .9s both}
+@keyframes garc1{from{stroke-dasharray:0 76}to{stroke-dasharray:56 76}}
+@keyframes garc2{from{stroke-dasharray:0 76}to{stroke-dasharray:19 76}}
+@keyframes gbars{from{stroke-dasharray:0 30}to{stroke-dasharray:30 0}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){.splogo,.splogo circle,.splogo path,.sptitle{animation:none!important}}
+</style>
 <header>
  <div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="var(--bike)" stroke-width="4" stroke-dasharray="56 76" transform="rotate(-90 16 16)"/><circle cx="16" cy="16" r="12" fill="none" stroke="var(--run)" stroke-width="4" stroke-dasharray="19 76" stroke-dashoffset="-56" transform="rotate(-90 16 16)"/><path d="M11 21v-4M16 21v-7M21 21v-10" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/></svg>Garmin Dashboard</div>
- <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
+ <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="prev">Prévision</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
  <div class="tools"><span class="demo" id="status">Prêt</span>
   <div id="seg"><button data-p="7">7 derniers jours</button><button data-p="30" class="on">30 derniers jours</button><button data-p="180">6 derniers mois</button><button data-p="365">Dernière année</button></div>
   <button class="send alt" id="wbtn" style="display:none">Entraînements</button><button id="th" title="Changer de thème" aria-label="Changer de thème">◐</button></div>
@@ -168,6 +194,7 @@ main{padding:0 12px 80px}
  <div class="pbar"><span>Mes entraînements les plus utilisés</span><span class="demo" id="wnote"></span></div>
  <div class="wgrid"><div class="card" id="wlist"></div><div id="wdet"></div></div>
 </section>
+<section id="prev" hidden><div class="pbar"><span>Prévision</span><span class="demo">Estimé par Garmin</span></div><div class="kpis" id="pvo2"></div><h2 class="sec">Temps prévus</h2><div class="cards" id="pred"></div><p class="demo" id="pnote2" style="margin-top:14px"></p></section>
 <section id="nuits" hidden><button class="send alt" onclick="show('sante')">← Santé</button><div id="nl"></div></section>
 <section id="sante" hidden><button class="send" onclick="show('nuits')" style="width:100%;margin-bottom:12px">🌙 Mes nuits de sommeil</button><div class="kpis" id="hk"></div><div class="card" id="hins" style="margin-top:16px"></div><div class="grid" id="hgrid"></div></section>
 <section id="set" hidden>
@@ -298,9 +325,9 @@ function drawRec(){const k=C(),R=acts.filter(a=>a.sport=='run'&&(!OFF||clean(a))
  ch('p2',{legend:{show:false},tooltip:{trigger:'item',formatter:p=>p.name+' : '+p.value+' km'},grid:{left:70,right:50,top:10,bottom:20},xAxis:{type:'value',...ax(k,{splitLine:{show:false}})},yAxis:{type:'category',inverse:true,data:T.map(x=>fdate(x.date)),...ax(k,{splitLine:{show:false}})},
   series:[{type:'bar',data:T.map((x,i)=>({value:+x.km.toFixed(1),itemStyle:{color:md[i],borderRadius:[0,5,5,0]}})),label:{show:true,position:'right',color:k.fg,formatter:p=>p.value+' km'}}]})}
 
-const render=()=>({dash:drawDash,recap:drawRecap,rec:drawRec,sante:drawSante,set:drawSet,wk:drawWK,nuits:drawNights})[TAB]();
+const render=()=>({dash:drawDash,recap:drawRecap,rec:drawRec,sante:drawSante,set:drawSet,wk:drawWK,nuits:drawNights,prev:drawPrev})[TAB]();
 // change d'onglet
-function show(t){TAB=t;['dash','recap','rec','sante','set','wk','nuits'].forEach(x=>$(x).hidden=x!=t);document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==(t=='nuits'?'sante':t)));$('seg').hidden=t!='dash';render()}
+function show(t){TAB=t;['dash','recap','rec','sante','set','wk','nuits','prev'].forEach(x=>$(x).hidden=x!=t);document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==(t=='nuits'?'sante':t)));$('seg').hidden=t!='dash';render()}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{PER=+b.dataset.p;document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x==b));render()});
 $('th').onclick=()=>{const r=document.documentElement,dk=r.dataset.theme?r.dataset.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=dk?'light':'dark';render()};
@@ -426,7 +453,26 @@ async function init(){
  if(POP){document.body.classList.add('pop');$('pbar').hidden=false;const i=acts.findIndex(a=>a.id==decodeURIComponent(location.hash.slice(7)));if(i>=0)RI=i;
   $('pmain').onclick=()=>pywebview.api.focus_main();$('pclose').onclick=()=>pywebview.api.close_popup();show('recap');return}
  show(location.hash=='#nuits'?'nuits':acts.length?'dash':'set')}
-init();
+// onglet Prévision : VO₂max et temps prévus sur les distances de course
+let PREV_SEQ=0;
+async function drawPrev(){
+ const my=++PREV_SEQ;
+ $('pvo2').innerHTML='<div class="k"><span>Chargement…</span><b>–</b></div>';$('pred').innerHTML='';$('pnote2').textContent='';
+ const F=await pywebview.api.get_predictions();if(my!=PREV_SEQ)return;
+ if(!F||!F.length){$('pvo2').innerHTML='';$('pred').innerHTML='<p class="demo">Aucune prévision disponible. Connecte ton compte Garmin dans l’onglet Réglages, puis synchronise.</p>';return}
+ const v=l=>(F.find(x=>x[0]==l)||[])[1],vo2=v('VO₂max');
+ $('pvo2').innerHTML=vo2?`<div class="k"><span>VO₂max</span><b>${vo2}</b><small>Estimation Garmin</small></div>`:'';
+ const P=[['5 km','--run'],['10 km','--run'],['Semi-marathon','--bike'],['Marathon','--bike']];
+ $('pred').innerHTML=P.map(([lab,c])=>{const x=v(lab);return x?`<div class="rc" style="--c:var(${c})"><i class="bd"></i><small>${lab}</small><b>${x}</b></div>`:''}).join('');
+ $('pnote2').textContent='Ces prévisions sont calculées par Garmin à partir de tes activités.';
+}
+// animation du logo, puis interface
+const splashDone=new Promise(r=>setTimeout(r,2300));
+init().catch(e=>setStatus('Erreur : '+e)).finally(async()=>{
+ await splashDone;
+ $('load').classList.add('out');
+ setTimeout(()=>{const l=$('load');if(l)l.remove()},400);
+});
 </script>
 </body>
 </html>

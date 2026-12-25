@@ -3,7 +3,7 @@
 Deux applications personnelles dans un seul dépôt : **Garmin Dashboard** pour Garmin Connect et **Coros Dashboard** pour COROS.
 
 ## Garmin Dashboard
-Application personnelle qui affiche les statistiques Garmin Connect : tableau de bord, forme, récap, records, entraînements, sommeil et notifications.
+Application personnelle qui affiche les statistiques Garmin Connect : tableau de bord, forme, récap, records, entraînements, prévisions de course, sommeil et notifications.
 
 **Projet non officiel, sans lien avec Garmin.** Il utilise la bibliothèque non officielle `garminconnect` (licence jointe), qui peut cesser de fonctionner.
 
