@@ -12,8 +12,17 @@ Application personnelle qui affiche les statistiques COROS : tableau de bord, r�
 
 **Projet non officiel, sans lien avec COROS.** Elle utilise l'accès officiel COROS (serveur MCP) avec une connexion OAuth faite dans l'application. La lecture est seule : aucune donnée n'est modifiée dans le compte COROS.
 
+## Télécharger les APK
+La dernière version de chaque application est dans la release **Dernière version APK** (onglet **Releases**), sans compte GitHub :
+<https://github.com/charles-r000000/Garmin-Coros-Dashboard/releases/latest>
+
+| Application | Fichier |
+|---|---|
+| Garmin Dashboard | `GarminDashboard.apk` |
+| Coros Dashboard | `CorosDashboard.apk` |
+
 ## Compiler
-Onglet **Actions** > **APK** > télécharger l'artefact :
+Chaque mise à jour de `main` compile les deux applications et met à jour la release. Onglet **Actions** > **APK** > artefacts :
 
 | Application | Artefact |
 |---|---|

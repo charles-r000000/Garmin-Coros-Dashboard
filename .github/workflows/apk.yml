@@ -3,6 +3,7 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,3 +21,12 @@ jobs:
         with: {name: GarminDashboard-apk, path: app/build/outputs/apk/debug/app-debug.apk}
       - uses: actions/upload-artifact@v4
         with: {name: CorosDashboard-apk, path: coros/build/outputs/apk/debug/coros-debug.apk}
+      - name: Publier la release « latest »
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" \
+            --title "Dernière version APK" --notes "APK les plus récents, compilés automatiquement à chaque mise à jour de main."
+          cp app/build/outputs/apk/debug/app-debug.apk GarminDashboard.apk
+          cp coros/build/outputs/apk/debug/coros-debug.apk CorosDashboard.apk
+          gh release upload latest GarminDashboard.apk CorosDashboard.apk --clobber
