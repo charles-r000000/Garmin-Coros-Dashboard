@@ -1,0 +1,11 @@
+# Jamais publier ces fichiers
+*.p12
+*.jks
+*token*.json
+SECRET_cle.txt
+coros_resultat.json
+.garmin_dashboard/
+build/
+.gradle/
+__pycache__/
+*.apk
