@@ -155,6 +155,31 @@ def activities(activity, _):
     return out
 
 
+def number(pattern, block):
+    """Valeur chiffrée d'une ligne COROS, ou 0 si elle est absente."""
+    m = re.search("(?i)(?:" + pattern + r")[^\d\n]*([\d.,]+)", block)
+    return float(m[1].replace(",", "")) if m else 0
+
+
+def get_state(activity, _):
+    """Données au format attendu par l'interface (le même que Garmin)."""
+    out = []
+    if load():
+        for a in activities(activity, _):
+            sport = {1: "run", 2: "bike"}.get(a["type"] // 100)  # 1xx course, 2xx vélo
+            minutes = a["sec"] / 60
+            if not sport or a["km"] <= 0 or minutes <= 0:
+                continue
+            out.append({"id": a["id"], "aid": a["id"], "type": a["type"], "name": a["name"],
+                        "date": a["date"] + "T12:00:00", "sport": sport, "km": a["km"], "min": minutes,
+                        "pace": minutes / a["km"], "kmh": a["km"] / minutes * 60, "z": [0] * 5,
+                        "hr": number(r"avg\.? (?:hr|heart rate)|average (?:hr|heart rate)", a["text"]),
+                        "elev": number("elevation gain|total ascent|ascent", a["text"]),
+                        "load": number("training load", a["text"])})
+    out.sort(key=lambda a: a["date"])
+    return {"acts": out, "health": [], "cfg": {}, "connected": load() is not None}
+
+
 def detail(activity, arg):
     ident, kind = arg.split("|")
     a = {"labelId": ident, "sportType": int(kind)}
@@ -190,7 +215,7 @@ def connected(activity, _):
 
 def call(activity, name, arg):
     try:
-        fn = {f.__name__: f for f in (login, activities, detail, page, workout, logout, connected)}[name]
+        fn = {f.__name__: f for f in (login, get_state, detail, page, workout, logout)}[name]
         return json.dumps({"ok": fn(activity, arg)})
     except Exception as e:
         return json.dumps({"error": str(e)})
