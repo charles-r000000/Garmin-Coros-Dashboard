@@ -1,0 +1,19 @@
+plugins { id 'com.android.application'; id 'com.chaquo.python' }
+android {
+  namespace 'fr.charles.garmin'
+  compileSdk 35
+  // Signature : cle.p12 est recréé par GitHub à partir d'un secret, jamais publié.
+  if (file('cle.p12').exists()) signingConfigs { debug { storeFile file('cle.p12'); storePassword 'android'; keyAlias 'cle'; keyPassword 'android' } }
+  defaultConfig {
+    applicationId 'fr.charles.garmin'
+    minSdk 26
+    targetSdk 34
+    versionCode 9
+    versionName '1.8'
+    ndk { abiFilters 'arm64-v8a' }
+  }
+}
+chaquopy { defaultConfig {
+  version '3.11'
+  pip { install 'requests'; install 'ua-generator'; install 'numpy'; install 'pandas' }
+} }
