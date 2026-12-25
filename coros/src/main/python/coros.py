@@ -1,6 +1,5 @@
 """Connexion à COROS (accès officiel MCP, OAuth) et lecture des données. Lecture seule."""
-import base64, datetime as dt, hashlib, json, os, re, secrets, time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import base64, datetime as dt, hashlib, json, os, queue, re, secrets, time
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
@@ -8,6 +7,12 @@ import requests
 FILE = os.path.join(os.environ["HOME"], "coros_session.json")  # privé à l'application
 BACK = "http://localhost:8765/callback"
 session_id = None
+answer = queue.Queue()
+
+
+def redirect(url):
+    """Appelé par Android quand COROS renvoie vers l'application."""
+    answer.put(url)
 
 
 def safe(url):
@@ -66,34 +71,21 @@ def login(activity, _):
     client = r.json()["client_id"]
     verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(16)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    got = {}
-
-    class Page(BaseHTTPRequestHandler):
-        def do_GET(self):
-            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-            if q.get("state") == state:
-                got.update(q)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write("Connexion reçue. Reviens dans Coros Dashboard.".encode())
-
-        def log_message(self, *a):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 8765), Page)
-    server.timeout = 5
     query = {"response_type": "code", "client_id": client, "redirect_uri": BACK, "state": state,
              "code_challenge": challenge, "code_challenge_method": "S256", "resource": url}
     if res.get("scopes_supported"):
         query["scope"] = " ".join(res["scopes_supported"])
+    while not answer.empty():
+        answer.get()
     activity.browse(safe(conf["authorization_endpoint"]) + "?" + urlencode(query))
-    end = time.time() + 300
-    while "code" not in got and "error" not in got and time.time() < end:
-        server.handle_request()
-    server.server_close()
-    if "code" not in got:
-        raise ValueError("Connexion annulée ou expirée")
+    try:
+        back = answer.get(timeout=600)  # attend la fin de la connexion
+    except queue.Empty:
+        back = ""
+    activity.closeLogin()
+    got = {k: v[0] for k, v in parse_qs(urlparse(back).query).items()}
+    if got.get("state") != state or "code" not in got:
+        raise ValueError("Connexion annulée : " + got.get("error_description", got.get("error", "page fermée")))
     ask_token({"url": url, "client": client, "token_url": conf["token_endpoint"]},
               {"grant_type": "authorization_code", "code": got["code"], "redirect_uri": BACK, "code_verifier": verifier})
     return True

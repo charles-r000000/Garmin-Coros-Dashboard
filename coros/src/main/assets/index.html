@@ -44,7 +44,7 @@ async function start(){
   $('out').onclick=async()=>{await py('logout');acts=null;$('nav').innerHTML='';start()};show('dash');
  }else{
   $('m').innerHTML='<button class="card on" id="in">Se connecter avec COROS</button><div id="msg"></div>';
-  $('in').onclick=async()=>{$('msg').textContent='Connecte-toi dans le navigateur, puis reviens ici.';try{await py('login');start()}catch(e){$('msg').textContent='Erreur : '+e}};
+  $('in').onclick=async()=>{$('msg').textContent='Ouverture de la page COROS…';try{await py('login');start()}catch(e){$('msg').textContent='Erreur : '+e}};
  }
 }
 start();

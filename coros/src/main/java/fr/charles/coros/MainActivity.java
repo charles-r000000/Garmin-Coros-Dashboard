@@ -2,8 +2,6 @@
 package fr.charles.coros;
 
 import android.app.Activity;
-import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.*;
 import com.chaquo.python.Python;
@@ -11,7 +9,7 @@ import com.chaquo.python.android.AndroidPlatform;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-  private WebView web;
+  private WebView web, loginView;
   private final ExecutorService pool = Executors.newCachedThreadPool();
 
   @Override protected void onCreate(Bundle state) {
@@ -32,6 +30,41 @@ public class MainActivity extends Activity {
     });
   }
 
-  // Ouvre la page de connexion COROS dans le navigateur
-  public void browse(String url) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+  // La connexion COROS s'affiche dans l'application, qui reste ainsi active
+  public void browse(String url) {
+    runOnUiThread(() -> {
+      loginView = new WebView(this);
+      loginView.getSettings().setJavaScriptEnabled(true);
+      loginView.getSettings().setDomStorageEnabled(true);
+      loginView.setWebViewClient(new WebViewClient() {
+        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+          String u = r.getUrl().toString();
+          if (!u.startsWith("http://localhost:8765/callback")) return false;
+          send(u);
+          return true;
+        }
+      });
+      addContentView(loginView, new android.view.ViewGroup.LayoutParams(-1, -1));
+      loginView.loadUrl(url);
+    });
+  }
+
+  private void send(String url) {
+    Python.getInstance().getModule("coros").callAttr("redirect", url);
+  }
+
+  public void closeLogin() {
+    runOnUiThread(() -> {
+      if (loginView == null) return;
+      ((android.view.ViewGroup) loginView.getParent()).removeView(loginView);
+      loginView.destroy();
+      loginView = null;
+    });
+  }
+
+  // Bouton retour : ferme la page de connexion
+  @Override public void onBackPressed() {
+    if (loginView != null) send("");
+    else super.onBackPressed();
+  }
 }
