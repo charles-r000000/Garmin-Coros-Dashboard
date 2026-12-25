@@ -161,23 +161,96 @@ def number(pattern, block):
     return float(m[1].replace(",", "")) if m else 0
 
 
+SPORTS = {100: "Course", 101: "Course sur tapis", 102: "Trail", 103: "Course sur piste", 104: "Randonnée",
+          105: "Alpinisme", 200: "Vélo", 201: "Vélo d'intérieur", 203: "Gravel", 204: "VTT", 205: "VTT électrique",
+          300: "Natation en piscine", 301: "Natation en eau libre", 400: "Cardio", 401: "Cardio GPS",
+          402: "Musculation", 500: "Ski", 501: "Snowboard", 502: "Ski de fond", 503: "Ski de randonnée",
+          700: "Rameur", 701: "Rameur d'intérieur", 800: "Escalade en salle", 900: "Marche",
+          901: "Corde à sauter", 10000: "Triathlon", 10001: "Multisport"}
+
+
+def duration(label, text):
+    """Lit une durée comme « 9h 13min » ou « 13 min », en secondes."""
+    m = re.search(re.escape(label) + r": *(?:(\d+) *h)? *(?:(\d+) *min)?", text)
+    return int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 if m else 0
+
+
+def get_nights(activity, _):
+    """Les 7 dernières nuits, la plus récente en premier."""
+    text = tool("querySleepOverview", {"days": 7})
+    nights = []
+    for block in re.split(r"\n(?=\d{4}-\d\d-\d\d\s*\n)", text):
+        day = re.match(r"\s*(\d{4}-\d\d-\d\d)", block)
+        total = duration("Main Sleep (asleep)", block)
+        if not day or not total:
+            continue
+        period = duration("Main Sleep Period (incl. awake)", block) or total
+        score = int(number("Sleep Score:", block))
+        window = re.search(r"Main Sleep Window: \S+ (\d\d:\d\d) - \S+ (\d\d:\d\d)", block)
+        quality = ("non notée" if not score else "excellente" if score >= 90 else
+                   "bonne" if score >= 80 else "correcte" if score >= 60 else "faible")
+        nights.append({"date": day[1], "label": f"{dt.date.fromisoformat(day[1]):%d/%m/%Y}", "total": total,
+                       "score": score or "–", "quality": quality, "estimated": False, "rhr": 0,
+                       "start": window[1] if window else "–", "end": window[2] if window else "–",
+                       "deep": period * number("Deep Sleep Ratio:", block) / 100,
+                       "light": period * number("Light Sleep Ratio:", block) / 100,
+                       "rem": period * number("REM Ratio:", block) / 100,
+                       "awake": duration("Awake Time", block)})
+    return sorted(nights, key=lambda n: n["date"], reverse=True)
+
+
+def health(activity):
+    """Pas, stress et sommeil jour par jour."""
+    days = {}
+    parts = re.split(r"-{2,} *(\d{8}) *-{2,}|—+ *(\d{8}) *—+", tool("queryDailyHealthData", {"days": 30}))
+    for i in range(1, len(parts), 3):
+        d, block = parts[i] or parts[i + 1], parts[i + 2]
+        key = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+        days[key] = {"date": key + "T12:00:00", "steps": number("Steps:", block) or None,
+                     "stress": number("Average Stress:", block) or None}
+    for n in get_nights(activity, ""):
+        days.setdefault(n["date"], {"date": n["date"] + "T12:00:00"})["sleep_h"] = n["total"] / 3600
+    return [days[k] for k in sorted(days)]
+
+
+def fitness(activity, _):
+    """VO2max, allure au seuil, prévisions et FC au repos actuelle."""
+    text = tool("queryEvoLab") + "\n" + tool("queryDailyHealthData", {"days": 1})
+    out = []
+    for key, label in (("VO2max", "VO₂max"), ("Running Level", "Niveau course"),
+                       ("Threshold Pace", "Allure au seuil"), ("5 km Prediction", "Prévision 5 km"),
+                       ("10 km Prediction", "Prévision 10 km"), ("Half Marathon Prediction", "Prévision semi"),
+                       ("Marathon Prediction", "Prévision marathon"), ("Resting HR (current)", "FC au repos"),
+                       ("HRV Baseline", "VRC de référence")):
+        m = re.search(r"(?<![\w ])" + re.escape(key) + r": *([^|\n]+)|\| *" + re.escape(key) + r": *([^|\n]+)", text)
+        if m:
+            out.append([label, (m[1] or m[2]).strip()])
+    return out
+
+
 def get_state(activity, _):
     """Données au format attendu par l'interface (le même que Garmin)."""
-    out = []
+    out, days = [], []
     if load():
         for a in activities(activity, _):
-            sport = {1: "run", 2: "bike"}.get(a["type"] // 100)  # 1xx course, 2xx vélo
-            minutes = a["sec"] / 60
-            if not sport or a["km"] <= 0 or minutes <= 0:
+            minutes, kind = a["sec"] / 60, a["type"]
+            if minutes <= 0:
                 continue
-            out.append({"id": a["id"], "aid": a["id"], "type": a["type"], "name": a["name"],
+            sport = "run" if kind in (100, 101, 102, 103) and a["km"] > 0 else \
+                    "bike" if 200 <= kind < 300 and a["km"] > 0 else "other"
+            out.append({"id": a["id"], "aid": a["id"], "type": kind, "name": a["name"],
+                        "label": SPORTS.get(kind, f"Autre sport ({kind})"),
                         "date": a["date"] + "T12:00:00", "sport": sport, "km": a["km"], "min": minutes,
-                        "pace": minutes / a["km"], "kmh": a["km"] / minutes * 60, "z": [0] * 5,
+                        "pace": minutes / a["km"] if a["km"] else 0, "kmh": a["km"] / minutes * 60, "z": [0] * 5,
                         "hr": number(r"avg\.? (?:hr|heart rate)|average (?:hr|heart rate)", a["text"]),
                         "elev": number("elevation gain|total ascent|ascent", a["text"]),
                         "load": number("training load", a["text"])})
+        try:
+            days = health(activity)
+        except Exception:
+            pass  # la santé ne doit pas bloquer les activités
     out.sort(key=lambda a: a["date"])
-    return {"acts": out, "health": [], "cfg": {}, "connected": load() is not None}
+    return {"acts": out, "health": days, "cfg": {}, "connected": load() is not None}
 
 
 def detail(activity, arg):
@@ -215,7 +288,7 @@ def connected(activity, _):
 
 def call(activity, name, arg):
     try:
-        fn = {f.__name__: f for f in (login, get_state, detail, page, workout, logout)}[name]
+        fn = {f.__name__: f for f in (login, get_state, get_nights, fitness, detail, page, workout, logout)}[name]
         return json.dumps({"ok": fn(activity, arg)})
     except Exception as e:
         return json.dumps({"error": str(e)})

@@ -130,7 +130,8 @@ main{padding:0 12px 80px}
 <section id="dash">
  <div class="kpis" id="kpis"></div>
  <div class="grid">
-  <div class="card w2"><h3>Volume hebdomadaire (km)</h3><div id="c1" class="ch"></div></div>
+  <div class="card w2"><h3>Course et vélo par semaine (km)</h3><div id="c1" class="ch"></div></div>
+  <div class="card w3"><h3>Tous mes sports sur la période</h3><div class="tw" id="sports"></div></div>
   <div class="card w2"><h3>Ta forme aujourd’hui</h3><div id="fitx"></div><div id="c2" class="ch"></div></div>
   <div class="card w2"><h3>Régularité sur 6 mois (km par jour)</h3><div id="c3" class="ch sm"></div></div>
   <div class="card"><h3>Temps passé par zone cardiaque</h3><div id="c4" class="ch sm"></div></div>
@@ -302,7 +303,7 @@ const CHD=[['ntfy','ntfy : gratuit, sans compte (recommandé)','Installe l’app
 const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interval:+$('interval').value});
 // reçoit les données de Python
 function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;computeFit();RI=acts.length-1;buildPick()}
-function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).slice(-30).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.sport=='run'?'course':'vélo'}, ${a.km.toFixed(1)} km, ${a.name}</option>`).join('');$('pick').value=RI}
+function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.label}${a.km?', '+a.km.toFixed(1)+' km':''}, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
 const setStatus=m=>{$('status').textContent=m};
 // saisie du code de sécurité
@@ -375,7 +376,7 @@ async function drawNights(){
  if(!NIGHTS){$('nl').innerHTML='<p class="demo">Chargement des nuits…</p>';NIGHTS=(await pywebview.api.get_nights())||[]}
  const hm=s=>Math.floor(s/3600)+' h '+String(Math.floor(s%3600/60)).padStart(2,'0'),P=[['deep','Profond','#3b5bdb'],['light','Léger','#74a9ff'],['rem','Paradoxal','#b085f5'],['awake','Éveil','#ff7a45']];
  const card=n=>{const t=P.reduce((s,p)=>s+n[p[0]],0)||1;
-  return `<div class="card" style="margin-top:12px"><h3>${n.label}</h3><b style="font-size:28px">${hm(n.total)}</b><div style="margin-top:6px">Qualité : <b>${n.score}/100</b> (${n.quality}${n.estimated?', estimé':''})</div><div>❤️ FC au repos : <b>${n.rhr?n.rhr+' bpm':'non disponible'}</b></div><div class="demo">Coucher ${n.start} · Lever ${n.end}</div><div style="display:flex;height:14px;border-radius:6px;overflow:hidden;margin:10px 0">${P.map(p=>`<i style="width:${n[p[0]]/t*100}%;background:${p[2]}"></i>`).join('')}</div>${P.map(p=>`<div class="demo"><span style="color:${p[2]}">●</span> ${p[1]} : ${hm(n[p[0]])} (${Math.round(n[p[0]]/t*100)} %)</div>`).join('')}</div>`};
+  return `<div class="card" style="margin-top:12px"><h3>${n.label}</h3><b style="font-size:28px">${hm(n.total)}</b><div style="margin-top:6px">Qualité : <b>${n.score}/100</b> (${n.quality}${n.estimated?', estimé':''})</div>${n.rhr?`<div>❤️ FC au repos : <b>${n.rhr} bpm</b></div>`:''}<div class="demo">Coucher ${n.start} · Lever ${n.end}</div><div style="display:flex;height:14px;border-radius:6px;overflow:hidden;margin:10px 0">${P.map(p=>`<i style="width:${n[p[0]]/t*100}%;background:${p[2]}"></i>`).join('')}</div>${P.map(p=>`<div class="demo"><span style="color:${p[2]}">●</span> ${p[1]} : ${hm(n[p[0]])} (${Math.round(n[p[0]]/t*100)} %)</div>`).join('')}</div>`};
  const list=()=>{$('nl').innerHTML=NIGHTS.length?NIGHTS.slice(0,7).map((n,i)=>`<button class="card" data-i="${i}" style="display:block;width:100%;margin-top:10px;text-align:left;color:inherit;font:inherit"><b>${n.label}</b> ›<div class="demo">${hm(n.total)} · ${n.score}/100 (${n.quality})${n.rhr?` · ❤️ ${n.rhr} bpm`:''}</div></button>`).join(''):'<p class="demo">Aucune nuit trouvée. Synchronise ta montre puis rouvre l’application.</p>';
   document.querySelectorAll('#nl button').forEach(b=>b.onclick=()=>{$('nl').innerHTML='<button class="send alt" id="nback" style="margin-top:12px">← Les 7 nuits</button>'+card(NIGHTS[+b.dataset.i]);$('nback').onclick=list;scrollTo(0,0)})};
  list()}
@@ -415,8 +416,17 @@ async function init(){
 // masque les cartes sans données
 const hide=(id,v)=>{const c=$(id).closest('.card');c.hidden=v};
 const dash0=drawDash,recap0=drawRecap,rec0=drawRec;
-drawDash=()=>{const none=k=>!acts.some(a=>a[k]>0);hide('c2',none('load'));hide('c4',true);hide('c7',true);dash0()};
-drawRecap=()=>{hide('r1',true);hide('zones',true);recap0()};
+drawDash=()=>{const none=k=>!acts.some(a=>a[k]>0);hide('c2',none('load'));hide('c4',true);hide('c7',true);dash0();
+ const S={};acts.filter(a=>a.day>-PER).forEach(a=>{const s=S[a.label]||(S[a.label]={n:0,min:0,km:0});s.n++;s.min+=a.min;s.km+=a.km});
+ $('sports').innerHTML='<table class="t"><tr><th>Sport</th><th>Séances</th><th>Temps</th><th>Distance</th></tr>'+Object.entries(S).sort((a,b)=>b[1].min-a[1].min).map(([l,s])=>`<tr><td>${l}</td><td>${s.n}</td><td>${fd(s.min)}</td><td>${s.km?s.km.toFixed(1)+' km':'–'}</td></tr>`).join('')+'</table>'};
+drawRecap=()=>{const a=acts[RI],o=!!a&&a.sport=='other';
+ ['cmp','r2'].forEach(i=>hide(i,o));hide('r1',true);hide('zones',true);
+ if(!o)return recap0();
+ const x=$('hero');x.style.setProperty('--c1','#8b6fe8');x.style.setProperty('--c2','#4b2fa8');
+ x.innerHTML=`<h1>${esc(a.name)}</h1><p>${a.label}, ${fdate(a.date)}</p><div class="big">${fd(a.min)}</div>`;
+ $('tiles').style.setProperty('--c','#8b6fe8');$('chips').innerHTML='';
+ $('tiles').innerHTML=[['Distance',a.km,' km'],['FC moyenne',a.hr,' bpm'],['Charge',a.load,'']].filter(t=>t[1]>0).map(t=>`<div class="tile"><span>${t[0]}</span><b>${t[1]}${t[2]}</b></div>`).join('');
+ loadSplits(a)};
 drawRec=()=>{rec0();$('seg2').hidden=true;$('pnote').textContent='Calculés sur les 12 derniers mois.'};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 // un bloc de texte COROS = une carte
@@ -425,8 +435,11 @@ async function fill(id,f,arg){$(id).innerHTML='<p class="demo">Chargement…</p>
 // tours de l'activité affichée dans le récap
 loadSplits=async a=>{const c=$('spcard');c.hidden=false;$('sph').textContent='Détail et tours';$('spc').hidden=true;$('spsum').textContent='';
  $('spt').innerHTML='Chargement…';try{const t=await pywebview.api.detail(a.id+'|'+a.type);if(acts[RI]===a)$('spt').innerHTML=cards(t)}catch(e){$('spt').textContent='Erreur : '+e}};
-drawSante=()=>{$('hk').innerHTML='';$('hins').hidden=true;$('hgrid').style.display='block';fill('hgrid','page','health')};
-drawNights=()=>fill('nl','page','sleep');
+const sante0=drawSante;
+drawSante=async()=>{sante0();hide('h2',true);hide('h5',true);
+ [...$('hk').children].forEach(c=>c.hidden=c.querySelector('b').textContent.startsWith('–'));
+ if(!$('evo'))$('hk').insertAdjacentHTML('beforebegin','<div class="tiles" id="evo" style="margin:0 0 12px;--c:var(--run)"></div>');
+ try{const F=await pywebview.api.fitness();$('evo').innerHTML=F.map(([l,v])=>`<div class="tile"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}catch(e){$('evo').textContent='Erreur : '+e}};
 // liste des entraînements : toucher un nom affiche sa fiche
 drawWK=async()=>{$('wdet').innerHTML='';$('wlist').textContent='Chargement…';
  try{const x=await pywebview.api.page('train'),L=(x.match(/Workout ID: \d+/g)||[]).map(w=>({id:w.split(': ')[1],name:x.slice(0,x.indexOf(w)).trim().split('\n').pop()}));
@@ -434,7 +447,7 @@ drawWK=async()=>{$('wdet').innerHTML='';$('wlist').textContent='Chargement…';
  document.querySelectorAll('.wi').forEach(b=>b.onclick=async()=>{await fill('wdet','workout',b.dataset.i);$('wdet').scrollIntoView({behavior:'smooth'})})}catch(e){$('wlist').textContent='Erreur : '+e}};
 // compte : connexion, synchronisation, déconnexion
 drawSet=()=>{$('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter avec COROS'};
-$('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
+$('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
 $('out').onclick=async()=>{await pywebview.api.logout();location.reload()};
 init().catch(e=>{setStatus('Erreur : '+e);show('set')});
 </script>
