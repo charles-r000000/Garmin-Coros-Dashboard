@@ -257,7 +257,7 @@ class Api:
             self._check()
             delay = max(2, int(self._cfg["interval"])) * 60
 
-    # cherche de nouvelles activités
+    # cherche de nouvelles activités ; renvoie (nombre, erreur ou None)
     def _check(self):
         try:
             g = Garmin()
@@ -265,13 +265,13 @@ class Api:
             latest = g.get_activities(0, 10)
         except Exception as e:
             self._status(f"Veille : session expirée, relance une synchronisation ({e})")
-            return
+            return 0, str(e)
         known = {a["startTimeLocal"] for a in self._acts}
         new = sorted(({k: a.get(k) for k in gc.KEEP} for a in latest if a.get("startTimeLocal") not in known),
                      key=lambda a: a["startTimeLocal"])
         if not new:
             self._status(f"Veille : rien de nouveau ({dt.datetime.now():%H:%M})")
-            return
+            return 0, None
         self._set_data(new + self._acts, self._health)
         gc.CACHE.write_text(json.dumps({"acts": self._acts, "health": self._health}), encoding="utf-8")
         self._js("reload()")
@@ -283,6 +283,7 @@ class Api:
                 self._popup(a["startTimeLocal"])
             rc = gc.make_recap(self._df, self._index(a["startTimeLocal"]))
             self._status(gc.summary(gc.send_all(self._cfg, rc["title_phone"], rc["phone"] + self._extra(a["startTimeLocal"]))))
+        return len(new), None
 
     # --- appelées par l'interface
     # envoie toutes les données à l'interface

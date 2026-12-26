@@ -41,6 +41,7 @@ class MobileApi(app.Api):
         s = super().get_state()
         s["connected"] = gc.TOKENS.exists() and any(gc.TOKENS.iterdir())
         s["last_bg"] = last_bg()
+        s["bg_log"] = bg_log()
         return s
 
     # efface la session Garmin
@@ -76,7 +77,7 @@ class MobileApi(app.Api):
         flag, now = gc.DIR / "sleep_sent.txt", dt.datetime.now()
         today = now.date().isoformat()
         if not 6 <= now.hour < 13 or (flag.exists() and flag.read_text() == today):
-            return
+            return False
         g = app.Garmin()
         g.login(str(gc.TOKENS))
         n = night(g, today)
@@ -90,6 +91,8 @@ class MobileApi(app.Api):
                             (("deep", "Profond"), ("light", "Léger"), ("rem", "Paradoxal"), ("awake", "Éveil")))
             jclass("fr.charles.garmin.Notifier").show(context, "sleep", "🌙 Ta nuit", text)
             flag.write_text(today)
+            return True
+        return False
 
     # met à jour les stats et le sommeil des 2 derniers jours (app fermée)
     def _refresh_health(self):
@@ -126,7 +129,7 @@ class MobileApi(app.Api):
     # cherche de nouvelles activités
     def _check(self):
         with lock:
-            super()._check()
+            return super()._check()
 
     # connexion de secours avec les jetons du PC
     def import_tokens(self, text):
@@ -195,6 +198,32 @@ def init(a):
 
 
 # vérification en arrière-plan
+BG_LOG = gc.DIR / "bg_log.json"
+
+
+# ajoute une ligne au journal des vérifications automatiques (20 dernières)
+def log_check(result, error=""):
+    try:
+        try:
+            entries = json.loads(BG_LOG.read_text(encoding="utf-8"))
+        except Exception:
+            entries = []
+        entries.append({"time": dt.datetime.now().strftime("%d/%m %H:%M"),
+                        "result": result, "error": error or ""})
+        BG_LOG.write_text(json.dumps(entries[-20:], ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+# journal des vérifications automatiques, du plus ancien au plus récent
+def bg_log():
+    try:
+        entries = json.loads(BG_LOG.read_text(encoding="utf-8"))
+        return entries if isinstance(entries, list) else []
+    except Exception:
+        return []
+
+
 def background(c):
     global context
     context = c
@@ -202,22 +231,39 @@ def background(c):
         (gc.DIR / "last_bg.txt").write_text(dt.datetime.now().strftime("%d/%m %H:%M"))
     except Exception:
         pass
-    a = get_api()
-    a._cfg = gc.load_settings()
-    if not a._cfg["watch"] or not gc.TOKENS.exists():
-        return
+    msgs, errs = [], []
     try:
-        a._check()
-    except Exception:
-        pass
-    try:
-        a._morning()
-    except Exception:
-        pass
-    try:
-        a._refresh_health()
-    except Exception:
-        pass
+        a = get_api()
+        a._cfg = gc.load_settings()
+        if not a._cfg["watch"]:
+            log_check("Veille désactivée")
+            return
+        if not gc.TOKENS.exists():
+            log_check("Non connecté à Garmin")
+            return
+        try:
+            n, err = a._check()
+            if err:
+                errs.append(gc.login_error(Exception(err))[:200])
+            elif n:
+                msgs.append(f"{n} nouvelle(s) activité(s)" +
+                            (" · notification envoyée" if a._cfg["popup"] else ""))
+            else:
+                msgs.append("Rien de nouveau")
+        except Exception as e:
+            errs.append(str(e)[:200])
+        try:
+            if a._morning():
+                msgs.append("Notification de sommeil envoyée")
+        except Exception as e:
+            errs.append("Sommeil : " + str(e)[:160])
+        try:
+            a._refresh_health()
+        except Exception as e:
+            errs.append("Santé : " + str(e)[:160])
+        log_check(" · ".join(msgs) or ("Échec" if errs else "Vérification terminée"), " ; ".join(errs))
+    except Exception as e:
+        log_check("Échec", str(e)[:200])
 
 
 # heure de la dernière vérification automatique

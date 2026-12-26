@@ -8,6 +8,7 @@ FILE = os.path.join(os.environ["HOME"], "coros_session.json")  # privé à l'app
 NOTIF_FILE = os.path.join(os.environ["HOME"], "coros_notif.json")  # derniers éléments déjà notifiés
 SETTINGS_FILE = os.path.join(os.environ["HOME"], "coros_settings.json")
 LAST_BG_FILE = os.path.join(os.environ["HOME"], "coros_last_bg.txt")
+BG_LOG_FILE = os.path.join(os.environ["HOME"], "coros_bg_log.json")
 DEFAULTS = {"watch": True, "popup": True, "interval": 10}  # mêmes réglages que Garmin
 BACK = "http://localhost:8765/callback"
 session_id = None
@@ -291,7 +292,7 @@ def get_state(activity, _):
             pass  # la santé ne doit pas bloquer les activités
     out.sort(key=lambda a: a["date"])
     return {"acts": out, "health": days, "cfg": load_settings(), "connected": load() is not None,
-            "last_bg": last_bg()}
+            "last_bg": last_bg(), "bg_log": bg_log()}
 
 
 INFOS = {"Workout Time": "Durée", "Distance": "Distance", "Average Pace": "Allure moyenne",
@@ -386,6 +387,32 @@ def last_bg():
         return ""
 
 
+def log_check(result, error=""):
+    """Ajoute une ligne au journal des vérifications automatiques (20 dernières)."""
+    try:
+        try:
+            with open(BG_LOG_FILE) as f:
+                entries = json.load(f)
+        except Exception:
+            entries = []
+        entries.append({"time": dt.datetime.now().strftime("%d/%m %H:%M"),
+                        "result": result, "error": error or ""})
+        with open(BG_LOG_FILE, "w") as f:
+            json.dump(entries[-20:], f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def bg_log():
+    """Journal des vérifications automatiques, du plus ancien au plus récent."""
+    try:
+        with open(BG_LOG_FILE) as f:
+            entries = json.load(f)
+        return entries if isinstance(entries, list) else []
+    except Exception:
+        return []
+
+
 def background(context):
     """Appelé par Android environ toutes les 15 min : notifie chaque nouvelle activité et nouvelle nuit."""
     try:
@@ -394,7 +421,11 @@ def background(context):
     except Exception:
         pass
     cfg = load_settings()
-    if not cfg["watch"] or not load():
+    if not cfg["watch"]:
+        log_check("Veille désactivée")
+        return
+    if not load():
+        log_check("Non connecté à COROS")
         return
     try:
         with open(NOTIF_FILE) as f:
@@ -402,14 +433,14 @@ def background(context):
     except Exception:
         state = {"acts": [], "night": "", "ready": False}
     first = not state.get("ready")  # premier passage : on note l'existant sans notifier
-    notes, ok_acts = [], False
+    notes, ok_acts, errs, new_acts, night_note = [], False, [], 0, False
     try:
         acts = activities(None, None)
         known = set(state.get("acts") or [])
         new = [a for a in acts if a["id"] not in known]
         state["acts"] = sorted(known | {a["id"] for a in acts})
         ok_acts = True
-        if not first and cfg["popup"]:
+        if not first:
             today = dt.date.today()
             for a in new:
                 try:
@@ -417,9 +448,11 @@ def background(context):
                 except ValueError:
                     continue
                 if (today - day).days <= 2:  # pas de notification pour une activité ancienne
-                    notes.append((a["id"], "Nouvelle activité", activity_text(a)))
-    except Exception:
-        pass
+                    new_acts += 1
+                    if cfg["popup"]:
+                        notes.append((a["id"], "Nouvelle activité", activity_text(a)))
+    except Exception as e:
+        errs.append("Activités : " + str(e)[:160])
     try:
         nights = get_nights(None, None)
         if nights:
@@ -428,24 +461,35 @@ def background(context):
             state["night"] = max(prev, n["date"])
             if prev and not first and n["date"] > prev:
                 notes.append(("sleep", "🌙 Ta nuit", night_text(n)))
-    except Exception:
-        pass
+                night_note = True
+    except Exception as e:
+        errs.append("Sommeil : " + str(e)[:160])
     if ok_acts:
         state["ready"] = True
     try:
         with open(NOTIF_FILE, "w") as f:
             json.dump(state, f)
-    except Exception:
-        pass
-    if not notes:
-        return
-    from java import jclass
-    notifier = jclass("fr.charles.coros.Notifier")
-    for ident, title, text in notes:
-        try:
-            notifier.show(context, ident, title, text)
-        except Exception:
-            pass
+    except Exception as e:
+        errs.append("Enregistrement : " + str(e)[:160])
+    if notes:
+        from java import jclass
+        notifier = jclass("fr.charles.coros.Notifier")
+        for ident, title, text in notes:
+            try:
+                notifier.show(context, ident, title, text)
+            except Exception as e:
+                errs.append("Notification : " + str(e)[:160])
+    if first and ok_acts:
+        res = "Premier passage : existant enregistré"
+    else:
+        parts = []
+        if new_acts:
+            parts.append(f"{new_acts} nouvelle(s) activité(s)" +
+                         (" · notification envoyée" if cfg["popup"] else ""))
+        if night_note:
+            parts.append("Notification de sommeil envoyée")
+        res = " · ".join(parts) or ("Échec" if errs else "Rien de nouveau")
+    log_check(res, " ; ".join(errs))
 
 
 def logout(activity, _):
