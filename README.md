@@ -23,6 +23,10 @@ La dernière version de chaque application est dans la release **Dernière versi
 
 Chaque version garde aussi sa propre release (par exemple `v1.14-c1.10`).
 
+## Site web
+Présentation des deux apps et téléchargement des APK : <https://charles-r000000.github.io/Garmin-Coros-Dashboard/>
+Le site est dans le dossier `site/` et se publie sur GitHub Pages à chaque mise à jour de `main`.
+
 ## Compiler
 Chaque mise à jour de `main` compile les deux applications et met à jour la release. Onglet **Actions** > **APK** > artefacts :
 
