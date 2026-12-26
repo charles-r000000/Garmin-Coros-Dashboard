@@ -1,12 +1,13 @@
 # Accès à Garmin Connect, calculs (forme, récap) et réglages.
 """Moteur de données : connexion Garmin, forme, récap, notifications."""
+import base64
 import copy
+import hashlib
 import json
 import smtplib
 import ssl
 import sys
-import threading
-import urllib.request
+import time
 import datetime as dt
 from pathlib import Path
 from email.message import EmailMessage
@@ -14,12 +15,14 @@ from urllib.parse import urlparse
 
 import numpy as np
 import pandas as pd
-from garminconnect import Garmin
+import requests
 
 DIR = Path.home() / ".garmin_dashboard"
 DIR.mkdir(exist_ok=True)
-CACHE, TOKENS, EMAIL_FILE = DIR / "cache.json", DIR / "tokens", DIR / "email.txt"
+CACHE, KEY_FILE, TOKEN_FILE = DIR / "cache.json", DIR / "api_key.txt", DIR / "token.json"
 SETTINGS_FILE = DIR / "settings.json"
+BASE = "https://personal.connectapi.garmin.com"
+TOKEN_URL = BASE + "/personalapitoken-service/personal-api/personal-api-key/token"
 
 BG, CARD, FG, MUTED = "#14171c", "#1d222a", "#e6e9ef", "#9aa4b2"
 C_RUN, C_BIKE, C_ALT, C_HR = "#ff7a45", "#3ea6ff", "#7ee081", "#ff5d73"
@@ -48,29 +51,208 @@ KEEP = ["activityId", "workoutId", "activityName", "startTimeLocal", "distance",
         "fastestSplit_5000"] + [f"hrTimeInZone_{i}" for i in range(1, 6)]
 
 
+# ---------------------------------------------------------------- accès officiel (Personal API)
+class ApiError(Exception):
+    pass
+
+
+# clé API personnelle créée sur Garmin Connect Web
+def load_key():
+    try:
+        return KEY_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
+def save_key(key):
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(key.strip(), encoding="utf-8")
+
+
+def connected():
+    return bool(load_key())
+
+
+def logout():
+    for f in (KEY_FILE, TOKEN_FILE):
+        try:
+            f.unlink()
+        except Exception:
+            pass
+
+
+def _jwt_exp(token):
+    try:
+        p = token.split(".")[1]
+        p += "=" * (-len(p) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(p)).get("exp", 0))
+    except Exception:
+        return 0.0
+
+
+# jeton d'accès (24 h), échangé contre la clé et mis en cache
+def bearer(force=False):
+    key = load_key()
+    if not key:
+        raise ApiError("Aucune clé API Garmin enregistrée.")
+    fp = hashlib.sha256(key.encode()).hexdigest()
+    if not force:
+        try:
+            c = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+            if c.get("fp") == fp and float(c.get("exp", 0)) - time.time() > 3600:
+                return c["token"]
+        except Exception:
+            pass
+    try:
+        r = requests.post(TOKEN_URL, headers={"Authorization": "ApiKey " + key, "Accept": "*/*"}, timeout=30)
+    except requests.RequestException as e:
+        raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.") from e
+    if r.status_code in (401, 403):
+        raise ApiError("Clé API Garmin refusée ou expirée.")
+    if r.status_code == 429:
+        raise ApiError("Garmin limite les requêtes pour le moment.")
+    if not r.ok:
+        raise ApiError(f"Garmin a refusé la demande ({r.status_code}).")
+    token = r.text.strip()
+    exp = _jwt_exp(token) or time.time() + 24 * 3600
+    try:
+        TOKEN_FILE.write_text(json.dumps({"fp": fp, "token": token, "exp": exp}), encoding="utf-8")
+    except Exception:
+        pass
+    return token
+
+
+def api_get(path, params=None):
+    for attempt in range(2):
+        try:
+            r = requests.get(BASE + path, params=params, timeout=40,
+                             headers={"Authorization": "Bearer " + bearer(force=attempt > 0), "Accept": "*/*"})
+        except ApiError:
+            raise
+        except requests.RequestException as e:
+            raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.") from e
+        if r.status_code == 401 and attempt == 0:
+            continue
+        if r.status_code == 429:
+            raise ApiError("Garmin limite les requêtes pour le moment.")
+        if r.status_code == 204 or not r.content:
+            return None
+        if not r.ok:
+            raise ApiError(f"Garmin a refusé la demande ({r.status_code}).")
+        try:
+            return r.json()
+        except ValueError as e:
+            raise ApiError("Réponse Garmin illisible.") from e
+
+
+# lecture seule des données Garmin via l'API officielle
+class Garmin:
+    def login(self, *_):
+        bearer()
+        return True
+
+    # activités, de la plus récente à la plus ancienne
+    def get_activities(self, start=0, limit=20):
+        out, pos = [], 0
+        while len(out) < start + limit:
+            page = api_get("/activitylist-service/activities/search/activities", {"start": pos, "limit": 100})
+            if not isinstance(page, list) or not page:
+                break
+            out += page
+            pos += len(page)
+            if len(page) < 100:
+                break
+        return out[start:start + limit]
+
+    def get_activity(self, aid):
+        return api_get(f"/activity-service/activity/{int(aid)}") or {}
+
+    # tours de l'activité (résumé des splits fourni par l'API)
+    def get_activity_splits(self, aid):
+        laps = []
+        for s in (self.get_activity(aid).get("splitSummaries") or []):
+            laps.append({"distance": s.get("distance"), "duration": s.get("duration"),
+                         "averageHR": s.get("averageHR"), "maxHR": s.get("maxHR"),
+                         "elevationGain": s.get("elevationGain")})
+        return {"lapDTOs": laps}
+
+    def get_activity_details(self, *_a, **_k):
+        return {}
+
+    def get_sleep_data(self, day):
+        return {"dailySleepDTO": api_get("/sleep-service/sleep/dailySleep", {"date": day}) or {}, "restingHeartRate": None}
+
+    def get_heart_rates(self, day):
+        d = api_get("/wellness-service/wellness/dailyHeartRate", {"date": day}) or {}
+        return {"restingHeartRate": d.get("restingHeartRate")}
+
+    # résumé d'une journée : pas, FC au repos, Body Battery, stress
+    def get_stats(self, day):
+        doc = api_get("/usersummary-service/v2/dailysummaries", {"startDate": day, "endDate": day}) or {}
+        for d in (doc.get("data") or []):
+            mv, hr = d.get("movement") or {}, d.get("heartRate") or {}
+            st, bb = d.get("stress") or {}, d.get("bodyBattery") or {}
+            return {"totalSteps": (mv.get("steps") or {}).get("value"), "restingHeartRate": hr.get("restingValue"),
+                    "bodyBatteryHighestValue": bb.get("maxValue"), "bodyBatteryLowestValue": bb.get("minValue"),
+                    "averageStressLevel": st.get("avgLevel")}
+        return {}
+
+    # santé jour par jour sur « days » jours (pas, FC au repos, Body Battery, stress, sommeil)
+    def health_range(self, days):
+        today = dt.date.today()
+        first = today - dt.timedelta(days=days - 1)
+        rows = {}
+        doc = api_get("/usersummary-service/v2/dailysummaries",
+                      {"startDate": first.isoformat(), "endDate": today.isoformat()}) or {}
+        for d in (doc.get("data") or []):
+            day = str(d.get("calendarDate") or "")[:10]
+            if not day:
+                continue
+            mv, hr = d.get("movement") or {}, d.get("heartRate") or {}
+            st, bb = d.get("stress") or {}, d.get("bodyBattery") or {}
+            rows[day] = {"date": day, "steps": (mv.get("steps") or {}).get("value"),
+                         "rhr": hr.get("restingValue"), "bb_high": bb.get("maxValue"),
+                         "bb_low": bb.get("minValue"), "stress": st.get("avgLevel")}
+        start = first
+        while start <= today:  # le sommeil se demande par tranches de 31 jours
+            end = min(today, start + dt.timedelta(days=30))
+            for sl in (api_get("/sleep-service/sleep/dailySleepSummariesByDate",
+                               {"startDate": start.isoformat(), "endDate": end.isoformat()}) or []):
+                day = str((sl or {}).get("calendarDate") or "")[:10]
+                if day:
+                    rows.setdefault(day, {"date": day})["sleep_h"] = (sl.get("sleepTimeSeconds") or 0) / 3600 or None
+            start = end + dt.timedelta(days=1)
+        return [rows[k] for k in sorted(rows)]
+
+    # VO₂max la plus récente
+    def get_max_metrics_latest(self):
+        today = dt.date.today()
+        first = (today - dt.timedelta(days=14)).isoformat()
+        data = api_get(f"/metrics-service/metrics/maxmet/daily/{first}/{today.isoformat()}") or []
+        for item in reversed(data):
+            g = (item or {}).get("generic") or {}
+            if g.get("vo2MaxPreciseValue") or g.get("vo2MaxValue"):
+                return {"generic": g}
+        return {}
+
+    # prédictions de course : absentes de l'API personnelle officielle
+    def get_race_predictions(self):
+        return {}
+
+    def get_workout_by_id(self, *_):
+        return None
+
+    def get_workouts(self, *_):
+        return []
+
+
 # connexion puis téléchargement des activités et de la santé
-def fetch_all(email, password, mfa_cb):
-    api = Garmin(email, password, prompt_mfa=mfa_cb)
-    api.login(str(TOKENS))
-    acts = api.get_activities(0, 600)
-    health, today = [], dt.date.today()
-    for i in range(45):
-        d = (today - dt.timedelta(days=i)).isoformat()
-        row = {"date": d}
-        try:
-            s = api.get_stats(d)
-            row.update(steps=s.get("totalSteps"), rhr=s.get("restingHeartRate"),
-                       bb_high=s.get("bodyBatteryHighestValue"),
-                       bb_low=s.get("bodyBatteryLowestValue"),
-                       stress=s.get("averageStressLevel"))
-        except Exception:
-            pass
-        try:
-            sl = api.get_sleep_data(d).get("dailySleepDTO", {})
-            row["sleep_h"] = (sl.get("sleepTimeSeconds") or 0) / 3600 or None
-        except Exception:
-            pass
-        health.append(row)
+def fetch_all(key, _mfa_cb=None):
+    save_key(key)
+    g = Garmin()
+    g.login()
+    acts = g.get_activities(0, 600)
+    health = g.health_range(45)
     slim = [{k: a.get(k) for k in KEEP} for a in acts]
     CACHE.write_text(json.dumps({"acts": slim, "health": health}), encoding="utf-8")
     return slim, health
@@ -79,17 +261,11 @@ def fetch_all(email, password, mfa_cb):
 # message clair pour un échec de connexion Garmin
 def login_error(e):
     t, low = str(e), str(e).lower()
-    if "mfa" in low or "verifycode" in low:
-        return "Code de vérification Garmin incorrect ou expiré. Réessaie."
-    if "username and password" in low:
-        return "Entre ton e-mail et ton mot de passe Garmin."
-    if any(k in low for k in ("429", "427", "rate limit", "too many", "captcha", "cloudflare", "blocked")):
-        return "Garmin refuse la connexion pour le moment (trop d'essais ou protection anti-robot). Réessaie dans quelques minutes."
-    if any(k in low for k in ("invalid username", "invalid password", "unauthorized", "authentication", "401", "credentials")):
-        return "E-mail ou mot de passe Garmin incorrect."
-    if "curl_cffi" in low:
-        return "Connexion impossible : un composant de l'application manque. Installe la dernière version de l'APK."
-    if any(k in low for k in ("timeout", "timed out", "connection", "network", "ssl", "resolve", "exhausted", "http")):
+    if any(k in low for k in ("clé", "api key", "refusée", "expirée")):
+        return "Clé API Garmin refusée ou expirée. Crée une nouvelle clé sur Garmin Connect Web puis recolle-la."
+    if any(k in low for k in ("limite", "429", "too many", "rate")):
+        return "Garmin limite les requêtes pour le moment. Réessaie dans quelques minutes."
+    if any(k in low for k in ("joindre", "connexion", "timeout", "timed out", "network", "ssl", "resolve", "http")):
         return "Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie."
     return "La connexion a échoué : " + t
 
@@ -239,9 +415,9 @@ def save_settings(cfg):
 def post_json(url, payload):
     if urlparse(url).scheme != "https":
         raise ValueError("Adresse refusée : https seulement")
-    req = urllib.request.Request(url, json.dumps(payload).encode("utf-8"),
-                                 {"Content-Type": "application/json", "User-Agent": "GarminDashboard/2.0"})
-    urllib.request.urlopen(req, timeout=15).read()
+    r = requests.post(url, json=payload, timeout=15, headers={"User-Agent": "GarminDashboard/2.0"})
+    if not r.ok:
+        raise ValueError(f"HTTP Error {r.status_code}")
 
 
 def send_channel(key, c, title, text):

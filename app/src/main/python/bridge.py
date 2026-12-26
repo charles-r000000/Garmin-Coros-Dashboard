@@ -1,7 +1,6 @@
 # Lien entre Android et le moteur : ce qui est propre au téléphone.
 import datetime as dt
 import json
-import shutil
 import threading
 
 from java import jclass
@@ -39,15 +38,15 @@ class MobileApi(app.Api):
     # envoie toutes les données à l'interface
     def get_state(self):
         s = super().get_state()
-        s["connected"] = gc.TOKENS.exists() and any(gc.TOKENS.iterdir())
+        s["connected"] = gc.connected()
         s["last_bg"] = last_bg()
         s["bg_log"] = bg_log()
         return s
 
-    # efface la session Garmin
+    # efface la clé API et le jeton Garmin
     def logout(self):
         self._stop.set()
-        shutil.rmtree(gc.TOKENS, ignore_errors=True)
+        gc.logout()
         activity.page("")
 
     # les 7 dernières nuits (gardées en cache)
@@ -64,7 +63,7 @@ class MobileApi(app.Api):
         today = dt.date.today()
         try:
             g = app.Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             for i in range(7):
                 d = (today - dt.timedelta(days=i)).isoformat()
                 if i < 2 or d not in cache:
@@ -94,7 +93,7 @@ class MobileApi(app.Api):
         if not 6 <= now.hour < 13 or (flag.exists() and flag.read_text() == today):
             return False
         g = app.Garmin()
-        g.login(str(gc.TOKENS))
+        g.login()
         n = night(g, today)
         if n:
             text = f'{duration(n["total"])} de sommeil ({n["start"]} → {n["end"]})'
@@ -112,7 +111,7 @@ class MobileApi(app.Api):
     # met à jour les stats et le sommeil des 2 derniers jours (app fermée)
     def _refresh_health(self):
         g = app.Garmin()
-        g.login(str(gc.TOKENS))
+        g.login()
         by = {h["date"]: h for h in self._health}
         today = dt.date.today()
         for i in range(2):
@@ -145,18 +144,6 @@ class MobileApi(app.Api):
     def _check(self):
         with lock:
             return super()._check()
-
-    # connexion de secours avec les jetons du PC
-    def import_tokens(self, text):
-        try:
-            json.loads(text)
-        except Exception:
-            self._status("Erreur : les jetons collés sont illisibles. Copie tout le contenu du fichier garmin_tokens.json.")
-            return
-        gc.TOKENS.mkdir(parents=True, exist_ok=True)
-        (gc.TOKENS / "garmin_tokens.json").write_text(text, encoding="utf-8")
-        self.sync("", "")
-
 
 # secondes vers heures et minutes
 def duration(s):
@@ -253,7 +240,7 @@ def background(c):
         if not a._cfg["watch"]:
             log_check("Veille désactivée")
             return
-        if not gc.TOKENS.exists():
+        if not gc.connected():
             log_check("Non connecté à Garmin")
             return
         try:
@@ -292,10 +279,9 @@ def last_bg():
 
 
 # seules ces fonctions peuvent être appelées par l'interface
-CALLS = {"get_state", "get_predictions", "sync", "mfa_submit", "save_settings", "test_channel",
+CALLS = {"get_state", "get_predictions", "sync", "save_settings", "test_channel",
          "send_recap", "get_route", "get_splits", "get_steps", "get_workouts", "open_workouts",
-         "open_popup", "close_popup", "focus_main", "logout", "get_nights", "test_notif",
-         "import_tokens"}
+         "open_popup", "close_popup", "focus_main", "logout", "get_nights", "test_notif"}
 
 
 # l'interface appelle une fonction Python

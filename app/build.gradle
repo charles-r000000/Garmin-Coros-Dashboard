@@ -16,5 +16,5 @@ android {
 }
 chaquopy { defaultConfig {
   version '3.13'
-  pip { options '--find-links', file('wheels').absolutePath; install 'requests'; install 'ua-generator'; install 'numpy'; install 'pandas'; install 'curl_cffi==0.16.3+chaquopy' }
+  pip { install 'requests'; install 'numpy'; install 'pandas' }
 } }

@@ -5,7 +5,7 @@ Deux applications personnelles dans un seul dépôt : **Garmin Dashboard** pour 
 ## Garmin Dashboard
 Application personnelle qui affiche les statistiques Garmin Connect : tableau de bord, forme, récap, records, entraînements, prévisions de course, sommeil et notifications.
 
-**Projet non officiel, sans lien avec Garmin.** Il utilise la bibliothèque non officielle `garminconnect` (licence jointe), qui peut cesser de fonctionner.
+**Projet non officiel, sans lien avec Garmin.** Il utilise l'API officielle Garmin Connect Personal API, avec une clé personnelle gratuite créée sur Garmin Connect Web (Paramètres > Personal API Key). La lecture est seule : aucune donnée n'est modifiée dans le compte Garmin. Certaines données de l'appli Garmin Connect ne sont pas fournies par cette API (liste des entraînements, prédictions de course, tracé GPS).
 
 ## Coros Dashboard
 Application personnelle qui affiche les statistiques COROS : tableau de bord, récap, records, entraînements, prévisions de course (5 km, 10 km, semi-marathon, marathon), VO₂max, santé et sommeil.
@@ -47,6 +47,6 @@ Chaque mise à jour de `main` compile les deux applications et met à jour la re
 | `java/.../MainActivity.java` | écran et page de connexion COROS |
 
 ## Vie privée
-Le mot de passe n'est pas enregistré. Les jetons et les données restent sur le téléphone. Ne jamais les ajouter au dépôt.
+La clé API Garmin et les jetons sont gardés dans l'espace privé de l'application, sur le téléphone. Ne jamais les ajouter au dépôt.
 
 Pour COROS, la session (jetons OAuth) est gardée dans `coros_session.json`, dans l'espace privé de l'application. La position GPS et le numéro de série ne sont pas affichés.

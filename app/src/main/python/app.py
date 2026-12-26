@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pandas as pd
 import webview
-from garminconnect import Garmin
 
 import garmin_core as gc
+
+Garmin = gc.Garmin
 
 UI = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "ui" / "index.html"
 
@@ -199,7 +200,6 @@ class Api:
         self._acts, self._health = [], []
         self._df, self._hf = pd.DataFrame(), pd.DataFrame()
         self._main, self._popups = None, []
-        self._mfa_ev, self._mfa_code = threading.Event(), ""
         self._stop = threading.Event()
         self._sp, self._wd = {}, {}
         if gc.CACHE.exists():
@@ -230,13 +230,6 @@ class Api:
     def _boot(self):
         self._restart_poll()
 
-    # demande le code de double authentification
-    def _ask_mfa(self):
-        self._mfa_ev.clear()
-        self._js("askMfa()")
-        self._mfa_ev.wait(300)
-        return self._mfa_code
-
     # notification Android d'une nouvelle activité
     def _popup(self, ident):
         url = UI.as_uri() + "#popup=" + urllib.parse.quote(ident)
@@ -261,10 +254,10 @@ class Api:
     def _check(self):
         try:
             g = Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             latest = g.get_activities(0, 10)
         except Exception as e:
-            self._status(f"Veille : session expirée, relance une synchronisation ({e})")
+            self._status(f"Veille : connexion Garmin impossible, relance une synchronisation ({e})")
             return 0, str(e)
         known = {a["startTimeLocal"] for a in self._acts}
         new = sorted(({k: a.get(k) for k in gc.KEEP} for a in latest if a.get("startTimeLocal") not in known),
@@ -288,8 +281,7 @@ class Api:
     # --- appelées par l'interface
     # envoie toutes les données à l'interface
     def get_state(self):
-        email = gc.EMAIL_FILE.read_text().strip() if gc.EMAIL_FILE.exists() else ""
-        return {"acts": act_list(self._df), "health": health_list(self._hf), "cfg": gc.public_settings(self._cfg), "email": email}
+        return {"acts": act_list(self._df), "health": health_list(self._hf), "cfg": gc.public_settings(self._cfg)}
 
     # temps prévus en course et VO₂max (onglet Prévision)
     def get_predictions(self):
@@ -298,7 +290,7 @@ class Api:
             vo2 = round(float(self._df.vo2.dropna().iloc[-1]), 1)
         try:
             g = Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             try:
                 m = (g.get_max_metrics_latest() or {}).get("generic") or {}
                 v = m.get("vo2MaxPreciseValue") or m.get("vo2MaxValue")
@@ -316,13 +308,12 @@ class Api:
             pass
         return ([['VO₂max', f'{vo2:g}']] if vo2 is not None else []) + out
 
-    # télécharge les données Garmin
-    def sync(self, email, pwd):
+    # télécharge les données Garmin avec la clé API personnelle
+    def sync(self, key):
         def work():
             self._status("Connexion à Garmin… (environ 1 minute)")
             try:
-                gc.EMAIL_FILE.write_text(email)
-                acts, health = gc.fetch_all(email, pwd, self._ask_mfa)
+                acts, health = gc.fetch_all(key)
                 self._set_data(acts, health)
                 self._js("reload()")
                 self._status(f"{len(acts)} activités chargées")
@@ -331,10 +322,6 @@ class Api:
                 self._status("Erreur : " + gc.login_error(e))
         threading.Thread(target=work, daemon=True).start()
         return True
-
-    def mfa_submit(self, code):
-        self._mfa_code = code
-        self._mfa_ev.set()
 
     # enregistre les réglages
     def save_settings(self, cfg):
@@ -358,7 +345,7 @@ class Api:
         """Tracé GPS et altitude : [[lat, lon, altitude, distance_m], ...]."""
         try:
             g = Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             poly = (g.get_activity_details(int(aid), maxchart=800, maxpoly=1500).get("geoPolylineDTO") or {}).get("polyline") or []
             step = max(1, len(poly) // 250)
             pts = [[p.get("lat"), p.get("lon"), p.get("altitude"), p.get("distanceInMeters")]
@@ -371,7 +358,7 @@ class Api:
         if wid not in self._wd:
             try:
                 g = Garmin()
-                g.login(str(gc.TOKENS))
+                g.login()
                 self._wd[wid] = g.get_workout_by_id(int(wid))
             except Exception:
                 self._wd[wid] = None
@@ -381,7 +368,7 @@ class Api:
         key = (aid, wid, run)
         if key not in self._sp:
             g = Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             L = norm_splits(g.get_activity_splits(int(aid)))
             if wid:
                 attach_targets(L, self._wdef(wid), run)
@@ -417,7 +404,7 @@ class Api:
         lib = {}
         try:
             g = Garmin()
-            g.login(str(gc.TOKENS))
+            g.login()
             for w in g.get_workouts(0, 100):
                 lib[int(w["workoutId"])] = w
         except Exception:
