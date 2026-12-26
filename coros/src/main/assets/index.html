@@ -149,8 +149,10 @@ main{padding:0 12px 80px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.splogo,.splogo circle,.splogo path,.sptitle{animation:none!important}.splogo circle,.splogo path{stroke-dashoffset:0!important}}
 </style>
-<style>#gate{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate .gb{width:100%;max-width:420px;padding:24px}#gate .logo{justify-content:center;margin-bottom:8px}</style>
+<style>#gate{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate .gb{width:100%;max-width:420px;padding:24px}#gate .logo{justify-content:center;margin-bottom:8px}#busy{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:24px}#busy b{font-size:20px}.bspin{width:52px;height:52px;border-radius:50%;border:6px solid color-mix(in srgb,var(--fg) 15%,transparent);border-top-color:var(--run);animation:bspin 1s linear infinite}@keyframes bspin{to{transform:rotate(360deg)}}.errbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:120;width:max-content;max-width:92vw;background:var(--bad);color:#fff;padding:12px 16px;border-radius:12px;font-weight:600;box-shadow:0 6px 24px #0006;cursor:pointer}</style>
 <div id="gate" hidden><div class="card gb"><div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="13" stroke="#ff4a40" stroke-width="4"/><path d="M9 19l5-6 4 4 5-6" stroke="var(--fg)" stroke-width="2.5"/></svg>Coros Dashboard</div><p class="demo" style="text-align:center;margin:0 0 12px">Connecte ton compte COROS pour synchroniser tes activités.</p><div class="form"><button class="send" id="cbtn">Se connecter avec COROS</button><span class="demo" id="cgmsg"></span></div></div></div>
+<div id="errbar" class="errbar" hidden></div>
+<div id="busy" hidden><div class="bspin"></div><b id="busyt">Connexion à COROS…</b><span class="demo" id="busys"></span></div>
 <header>
  <div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="13" stroke="#ff4a40" stroke-width="4"/><path d="M9 19l5-6 4 4 5-6" stroke="var(--fg)" stroke-width="2.5"/></svg>Coros Dashboard</div>
  <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="prev">Prévision</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
@@ -340,12 +342,14 @@ const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interv
 function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;computeFit();RI=acts.length-1;buildPick()}
 function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.label}${a.km?', '+a.km.toFixed(1)+' km':''}, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
+function busy(on,title,sub){const b=$('busy');if(!b)return;b.hidden=!on;if(on){$('busyt').textContent=title||'Connexion à COROS…';$('busys').textContent=sub||''}}
+function showErr(m){const e=$('errbar');if(!e)return;e.hidden=!m;e.textContent=m?m+' (touche pour fermer)':'';if(m)busy(false)}
 const setStatus=m=>{$('status').textContent=m;const g=$('cgmsg');if(g&&!$('gate').hidden)g.textContent=m};
 // saisie du code de sécurité
 function askMfa(){$('mfac').value='';$('mfa').showModal()}
 $('mfaok').onclick=()=>pywebview.api.mfa_submit($('mfac').value);
 // recharge les données
-async function reload(){const S=await pywebview.api.get_state();const was=CONN;CONN=!!S.connected;setData(S);$('gate').hidden=CONN;render();if(CONN&&!was)show('dash')}
+async function reload(){const S=await pywebview.api.get_state();const was=CONN;CONN=!!S.connected;setData(S);$('gate').hidden=CONN;if(CONN){busy(false);const e=$('errbar');if(e)e.hidden=true}render();if(CONN&&!was)show('dash')}
 $('send').onclick=async e=>{const b=e.target;b.textContent='Envoi en cours…';const m=await pywebview.api.send_recap(acts[RI].id);setStatus(m);b.textContent='Terminé';setTimeout(()=>b.textContent='Envoyer sur mon téléphone',3000)};
 $('win').onclick=()=>pywebview.api.open_popup(acts[RI].id);
 const avg=(L,f)=>{const v=L.map(f).filter(x=>x!=null&&!isNaN(x));return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
@@ -495,9 +499,10 @@ drawWK=async()=>{$('wdet').innerHTML='';$('wlist').textContent='Chargement…';
 drawSet=()=>{$('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter avec COROS';
  $('watch').checked=CFG.watch!==false;$('popup').checked=CFG.popup!==false;$('interval').value=CFG.interval||10};
 $('save').onclick=async()=>{CFG=cfg2();try{CFG=await pywebview.api.save_settings(CFG);$('regmsg').textContent='Réglages enregistrés.'}catch(e){$('regmsg').textContent='Erreur : '+e}};
-$('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
+$('sync').onclick=async()=>{try{if(!CONN){busy(true,'Connexion à COROS…','La page de connexion COROS va s’ouvrir.');await pywebview.api.login()}busy(true,'Synchronisation…','Chargement de tes activités et de ta santé.');NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){busy(false);showErr('Connexion COROS impossible : '+e)}};
 $('out').onclick=async()=>{await pywebview.api.logout();location.reload()};
-$('cbtn').onclick=async()=>{try{$('cgmsg').textContent='Ouverture de la page COROS…';await pywebview.api.login();$('cgmsg').textContent='Synchronisation…';NIGHTS=null;await reload();$('cgmsg').textContent=''}catch(e){$('cgmsg').textContent='Erreur : '+e}};
+$('errbar').onclick=()=>$('errbar').hidden=true;
+$('cbtn').onclick=async()=>{try{$('errbar').hidden=true;$('cgmsg').textContent='';busy(true,'Connexion à COROS…','La page de connexion COROS va s’ouvrir.');await pywebview.api.login();busy(true,'Synchronisation…','Chargement de tes activités et de ta santé.');$('cgmsg').textContent='Synchronisation…';NIGHTS=null;await reload();$('cgmsg').textContent=''}catch(e){busy(false);showErr(String(e).includes('annulée')?'Connexion COROS annulée.':'Connexion COROS impossible : '+e)}};
 // onglet Prévision : VO₂max, niveau, allure au seuil, temps prévus, FC au repos et VRC
 let PREV_SEQ=0;
 async function drawPrev(){

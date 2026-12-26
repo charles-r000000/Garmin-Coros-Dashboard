@@ -74,6 +74,24 @@ def fetch_all(email, password, mfa_cb):
     return slim, health
 
 
+# message clair pour un échec de connexion Garmin
+def login_error(e):
+    t, low = str(e), str(e).lower()
+    if "mfa" in low or "verifycode" in low:
+        return "Code de vérification Garmin incorrect ou expiré. Réessaie."
+    if "username and password" in low:
+        return "Entre ton e-mail et ton mot de passe Garmin."
+    if any(k in low for k in ("429", "427", "rate limit", "too many", "captcha", "cloudflare", "blocked")):
+        return "Garmin refuse la connexion pour le moment (trop d'essais ou protection anti-robot). Réessaie dans quelques minutes."
+    if any(k in low for k in ("invalid username", "invalid password", "unauthorized", "authentication", "401", "credentials")):
+        return "E-mail ou mot de passe Garmin incorrect."
+    if "curl_cffi" in low:
+        return "Connexion impossible : un composant de l'application manque. Installe la dernière version de l'APK."
+    if any(k in low for k in ("timeout", "timed out", "connection", "network", "ssl", "resolve", "exhausted", "http")):
+        return "Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie."
+    return "La connexion a échoué : " + t
+
+
 # transforme les données en tableaux
 def build_frames(acts, health):
     rows = []

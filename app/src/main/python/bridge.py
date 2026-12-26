@@ -129,7 +129,11 @@ class MobileApi(app.Api):
 
     # connexion de secours avec les jetons du PC
     def import_tokens(self, text):
-        json.loads(text)
+        try:
+            json.loads(text)
+        except Exception:
+            self._status("Erreur : les jetons collés sont illisibles. Copie tout le contenu du fichier garmin_tokens.json.")
+            return
         gc.TOKENS.mkdir(parents=True, exist_ok=True)
         (gc.TOKENS / "garmin_tokens.json").write_text(text, encoding="utf-8")
         self.sync("", "")

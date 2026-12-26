@@ -327,7 +327,7 @@ class Api:
                 self._status(f"{len(acts)} activités chargées")
                 self._restart_poll()
             except Exception as e:
-                self._status(f"Erreur : {e}")
+                self._status("Erreur : " + gc.login_error(e))
         threading.Thread(target=work, daemon=True).start()
         return True
 
