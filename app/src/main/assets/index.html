@@ -473,8 +473,9 @@ async function drawPrev(){
  const v=l=>(F.find(x=>x[0]==l)||[])[1],vo2=v('VO₂max');
  $('pvo2').innerHTML=vo2?`<div class="k"><span>VO₂max</span><b>${vo2}</b><small>Estimation Garmin</small></div>`:'';
  const P=[['5 km','--run'],['10 km','--run'],['Semi-marathon','--bike'],['Marathon','--bike']];
- $('pred').innerHTML=P.map(([lab,c])=>{const x=v(lab);return x?`<div class="rc" style="--c:var(${c})"><i class="bd"></i><small>${lab}</small><b>${x}</b></div>`:''}).join('');
- $('pnote2').textContent='Ces prévisions sont calculées par Garmin à partir de tes activités.';
+ const cards=P.map(([lab,c])=>{const x=v(lab);return x?`<div class="rc" style="--c:var(${c})"><i class="bd"></i><small>${lab}</small><b>${x}</b></div>`:''}).join('');
+ $('pred').innerHTML=cards||'<p class="demo">Les temps prévus ne sont pas fournis par l’API officielle Garmin.</p>';
+ $('pnote2').textContent=cards?'Ces prévisions sont calculées par Garmin à partir de tes activités.':'';
 }
 // animation du logo, puis interface
 const splashDone=new Promise(r=>setTimeout(r,2300));
