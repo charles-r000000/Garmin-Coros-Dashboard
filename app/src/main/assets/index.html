@@ -346,7 +346,7 @@ const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interv
 function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;LASTBG=S.last_bg||'';BGLOG=S.bg_log||[];computeFit();RI=acts.length-1;buildPick()}
 function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).slice(-30).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.sport=='run'?'course':'vélo'}, ${a.km.toFixed(1)} km, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
-function busy(on,title,sub){const b=$('busy');if(!b)return;b.hidden=!on;if(on){$('busyt').textContent=title||'Connexion à Garmin…';$('busys').textContent=sub||'Vérification de l’e-mail et du mot de passe. Cela peut prendre une minute.'}}
+function busy(on,title,sub){const b=$('busy');if(!b)return;b.hidden=!on;if(on){$('busyt').textContent=title||'Connexion à Garmin…';$('busys').textContent=sub||'Vérification de la clé API. Cela peut prendre une minute.'}}
 function showErr(m){const e=$('errbar');if(!e)return;e.hidden=!m;e.textContent=m?m+' (touche pour fermer)':'';if(m)busy(false)}
 const setStatus=m=>{$('status').textContent=m;const g=$('gmsg');if(g&&!$('gate').hidden)g.textContent=m;if(/^Erreur/i.test(m))showErr(m);else if(/^(Connexion|Vérification|Synchronisation)/.test(m))busy(true,m)};
 // saisie du code de sécurité
