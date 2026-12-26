@@ -72,6 +72,17 @@ class MobileApi(app.Api):
             self._status(f"Sommeil : {e}")
         return [cache[d] for d in sorted(cache, reverse=True)[:7] if cache[d]]
 
+    # bouton « Tester les notifications »
+    def test_notif(self):
+        try:
+            n = jclass("fr.charles.garmin.Notifier")
+            if not n.enabled(context):
+                return "Notifications désactivées pour cette app : autorise-les dans les réglages Android."
+            n.show(context, "test", "Test Garmin Dashboard", "Si tu lis ceci, les notifications fonctionnent !")
+            return "Notification de test envoyée."
+        except Exception as e:
+            return "Impossible d’envoyer la notification : " + str(e)[:120]
+
     # notification de sommeil, une fois par matin
     def _morning(self):
         flag, now = gc.DIR / "sleep_sent.txt", dt.datetime.now()

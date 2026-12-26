@@ -492,6 +492,16 @@ def background(context):
     log_check(res, " ; ".join(errs))
 
 
+def test_notif(activity, _):
+    """Bouton Réglages : envoie une notification de test."""
+    from java import jclass
+    notifier = jclass("fr.charles.coros.Notifier")
+    if not notifier.enabled(activity):
+        return "Notifications désactivées pour cette app : autorise-les dans les réglages Android."
+    notifier.show(activity, "test", "Test Coros Dashboard", "Si tu lis ceci, les notifications fonctionnent !")
+    return "Notification de test envoyée."
+
+
 def logout(activity, _):
     global session_id
     session_id = None
@@ -507,7 +517,7 @@ def connected(activity, _):
 
 def call(activity, name, arg):
     try:
-        fn = {f.__name__: f for f in (login, get_state, get_nights, predictions, save_settings, detail, page, workout, logout)}[name]
+        fn = {f.__name__: f for f in (login, get_state, get_nights, predictions, save_settings, detail, page, workout, logout, test_notif)}[name]
         return json.dumps({"ok": fn(activity, arg)})
     except Exception as e:
         return json.dumps({"error": str(e)})

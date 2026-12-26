@@ -5,6 +5,11 @@ import android.app.*;
 import android.content.*;
 
 public class Notifier {
+  // vrai si l'utilisateur a autorisé les notifications de l'app
+  public static boolean enabled(Context c) {
+    return c.getSystemService(NotificationManager.class).areNotificationsEnabled();
+  }
+
   public static void show(Context c, String ident, String title, String text) {
     NotificationManager m = c.getSystemService(NotificationManager.class);
     boolean sleep = ident.equals("sleep");
