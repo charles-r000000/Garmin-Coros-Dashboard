@@ -204,10 +204,10 @@ main{padding:0 12px 80px}
 <section id="set" hidden>
  <div class="grid">
   <div class="card"><h3>Compte Garmin</h3><div class="form"><input id="em" type="email" placeholder="E-mail Garmin" autocomplete="username"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="current-password"><button class="send" id="sync">Se connecter</button><button class="send alt" id="out" hidden>Déconnexion</button><span class="demo">Le mot de passe n’est jamais enregistré : seuls des jetons de connexion restent sur ton téléphone.</span></div></div>
-  <div class="card w2"><h3>Nouvelles activités</h3><div class="form"><label><input type="checkbox" id="watch"> Surveiller les nouvelles activités, même application fermée (environ toutes les 15 min)</label><label><input type="checkbox" id="popup"> Envoyer une notification à chaque nouvelle activité</label><label hidden>Vérifier toutes les <select id="interval"><option>5</option><option>10</option><option>30</option><option>60</option></select> minutes</label></div></div>
+  <div class="card w2"><h3>Nouvelles activités</h3><div class="form"><label><input type="checkbox" id="watch"> Surveiller les nouvelles activités, même application fermée (environ toutes les 15 min)</label><label><input type="checkbox" id="popup"> Envoyer une notification à chaque nouvelle activité</label><label hidden>Vérifier toutes les <select id="interval"><option>5</option><option>10</option><option>30</option><option>60</option></select> minutes</label><button class="send alt" id="bgok" onclick="Android.allowBackground()">Autoriser les vérifications en arrière-plan</button><span class="demo">Si les notifications n’arrivent que quand tu ouvres l’app, touche ce bouton et choisis « Autoriser » ou « Sans restriction ».</span></div></div>
  </div>
  
- <div class="bar" style="margin-top:16px"><button class="send" id="save">Enregistrer les réglages</button><span class="demo" id="smsg"></span></div>
+ <div class="bar" style="margin-top:16px"><button class="send" id="save">Enregistrer les réglages</button><span class="demo" id="smsg"></span><span class="demo" id="bglast"></span></div>
 </section>
 </main>
 <dialog id="mfa"><form method="dialog"><p>Code de vérification Garmin</p><input id="mfac" inputmode="numeric" autocomplete="one-time-code"> <button class="send" id="mfaok">Valider</button></form></dialog>
@@ -216,7 +216,7 @@ main{padding:0 12px 80px}
 const $=id=>document.getElementById(id),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ZC=['#8ecae6','#7ee081','#ffd166','#ff7a45','#ff5d73'];
 const T0=new Date();T0.setHours(0,0,0,0);
-let acts=[],fit=[],HEALTH=[],CFG={};
+let acts=[],fit=[],HEALTH=[],CFG={},LASTBG='';
 const fp=p=>{const s=Math.round(p*60);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const fd=m=>Math.floor(m/60)+'h'+String(Math.floor(m%60)).padStart(2,'0');
 const fdate=d=>d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'2-digit'});
@@ -344,7 +344,7 @@ const CHD=[['ntfy','ntfy : gratuit, sans compte (recommandé)','Installe l’app
  ['email','E-mail (SMTP)','Gmail : active la validation en 2 étapes et crée un mot de passe d’application. Il est stocké en clair sur ton PC.',[['host','Serveur SMTP'],['port','Port (465 ou 587)'],['user','Adresse expéditeur'],['pwd','Mot de passe d’application','p'],['to','Destinataire']]]];
 const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interval:+$('interval').value});
 // reçoit les données de Python
-function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;computeFit();RI=acts.length-1;buildPick()}
+function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;LASTBG=S.last_bg||'';computeFit();RI=acts.length-1;buildPick()}
 function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).slice(-30).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.sport=='run'?'course':'vélo'}, ${a.km.toFixed(1)} km, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
 function busy(on,title,sub){const b=$('busy');if(!b)return;b.hidden=!on;if(on){$('busyt').textContent=title||'Connexion à Garmin…';$('busys').textContent=sub||'Vérification de l’e-mail et du mot de passe. Cela peut prendre une minute.'}}
@@ -383,7 +383,7 @@ function drawSante(){const k=C(),H=HEALTH.filter(h=>h.date>=T0-45*864e5);healthT
  S.forEach(([id,t,ty,key,col])=>ch(id,{legend:{show:false},tooltip:{trigger:'axis'},xAxis:{type:'category',data:H.map(h=>h.date.getDate()+'/'+(h.date.getMonth()+1)),...ax(k,{splitLine:{show:false}})},
   yAxis:{type:'value',scale:ty=='line',...ax(k)},series:[{type:ty,smooth:true,showSymbol:false,data:H.map(h=>h[key]),itemStyle:{color:col,borderRadius:[4,4,0,0]},lineStyle:{color:col,width:3}}]}))}
 // onglet Réglages
-function drawSet(){const c=CFG;$('watch').checked=c.watch;$('popup').checked=c.popup;$('interval').value=c.interval;
+function drawSet(){const c=CFG;$('watch').checked=c.watch;$('popup').checked=c.popup;$('interval').value=c.interval;$('bglast').textContent=LASTBG?'Dernière vérification auto : '+LASTBG:'';
  $('em').hidden=$('pw').hidden=CONN;
  $('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter';
  const f=$('sync').parentNode;f.querySelector('.demo').hidden=CONN;const j=$('jet');if(j)j.hidden=CONN}

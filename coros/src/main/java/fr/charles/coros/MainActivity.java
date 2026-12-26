@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     setContentView(web);
     if (android.os.Build.VERSION.SDK_INT >= 33)
       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-    CheckJob.schedule(this);
+    AlarmReceiver.schedule(this);
     String tab = getIntent().getStringExtra("tab");
     web.loadUrl(tab == null || tab.isEmpty() ? URL : URL + "#" + tab);
   }
@@ -72,6 +72,20 @@ public class MainActivity extends Activity {
       ((android.view.ViewGroup) loginView.getParent()).removeView(loginView);
       loginView.destroy();
       loginView = null;
+    });
+  }
+
+  // Ouvre la demande d'autorisation « sans restriction de batterie »
+  @JavascriptInterface public void allowBackground() {
+    runOnUiThread(() -> {
+      try {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        startActivity(new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            android.net.Uri.parse("package:" + getPackageName())));
+      } catch (Exception e) {
+        try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) {}
+      }
     });
   }
 

@@ -7,6 +7,7 @@ import requests
 FILE = os.path.join(os.environ["HOME"], "coros_session.json")  # privé à l'application
 NOTIF_FILE = os.path.join(os.environ["HOME"], "coros_notif.json")  # derniers éléments déjà notifiés
 SETTINGS_FILE = os.path.join(os.environ["HOME"], "coros_settings.json")
+LAST_BG_FILE = os.path.join(os.environ["HOME"], "coros_last_bg.txt")
 DEFAULTS = {"watch": True, "popup": True, "interval": 10}  # mêmes réglages que Garmin
 BACK = "http://localhost:8765/callback"
 session_id = None
@@ -203,9 +204,9 @@ def duration(label, text):
     return int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 if m else 0
 
 
-def get_nights(activity, _):
-    """Les 7 dernières nuits, la plus récente en premier."""
-    text = tool("querySleepOverview", {"days": 7})
+def sleep_nights(days):
+    """Nuits de sommeil COROS sur « days » jours, la plus récente en premier."""
+    text = tool("querySleepOverview", {"days": days})
     nights = []
     for block in re.split(r"\n(?=\d{4}-\d\d-\d\d\s*\n)", text):
         day = re.match(r"\s*(\d{4}-\d\d-\d\d)", block)
@@ -227,6 +228,11 @@ def get_nights(activity, _):
     return sorted(nights, key=lambda n: n["date"], reverse=True)
 
 
+def get_nights(activity, _):
+    """Les 7 dernières nuits, la plus récente en premier."""
+    return sleep_nights(7)
+
+
 def health(activity):
     """Pas, stress et sommeil jour par jour."""
     days = {}
@@ -236,7 +242,7 @@ def health(activity):
         key = f"{d[:4]}-{d[4:6]}-{d[6:]}"
         days[key] = {"date": key + "T12:00:00", "steps": number("Steps:", block) or None,
                      "stress": number("Average Stress:", block) or None}
-    for n in get_nights(activity, ""):
+    for n in sleep_nights(30):
         days.setdefault(n["date"], {"date": n["date"] + "T12:00:00"})["sleep_h"] = n["total"] / 3600
     return [days[k] for k in sorted(days)]
 
@@ -284,7 +290,8 @@ def get_state(activity, _):
         except Exception:
             pass  # la santé ne doit pas bloquer les activités
     out.sort(key=lambda a: a["date"])
-    return {"acts": out, "health": days, "cfg": load_settings(), "connected": load() is not None}
+    return {"acts": out, "health": days, "cfg": load_settings(), "connected": load() is not None,
+            "last_bg": last_bg()}
 
 
 INFOS = {"Workout Time": "Durée", "Distance": "Distance", "Average Pace": "Allure moyenne",
@@ -370,8 +377,22 @@ def night_text(n):
     return text
 
 
+def last_bg():
+    """Heure de la dernière vérification automatique."""
+    try:
+        with open(LAST_BG_FILE) as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
 def background(context):
     """Appelé par Android environ toutes les 15 min : notifie chaque nouvelle activité et nouvelle nuit."""
+    try:
+        with open(LAST_BG_FILE, "w") as f:
+            f.write(dt.datetime.now().strftime("%d/%m %H:%M"))
+    except Exception:
+        pass
     cfg = load_settings()
     if not cfg["watch"] or not load():
         return

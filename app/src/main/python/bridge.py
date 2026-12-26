@@ -40,6 +40,7 @@ class MobileApi(app.Api):
     def get_state(self):
         s = super().get_state()
         s["connected"] = gc.TOKENS.exists() and any(gc.TOKENS.iterdir())
+        s["last_bg"] = last_bg()
         return s
 
     # efface la session Garmin
@@ -197,19 +198,34 @@ def init(a):
 def background(c):
     global context
     context = c
+    try:
+        (gc.DIR / "last_bg.txt").write_text(dt.datetime.now().strftime("%d/%m %H:%M"))
+    except Exception:
+        pass
     a = get_api()
     a._cfg = gc.load_settings()
     if not a._cfg["watch"] or not gc.TOKENS.exists():
         return
     try:
-        a._refresh_health()
+        a._check()
     except Exception:
         pass
-    a._check()
     try:
         a._morning()
     except Exception:
         pass
+    try:
+        a._refresh_health()
+    except Exception:
+        pass
+
+
+# heure de la dernière vérification automatique
+def last_bg():
+    try:
+        return (gc.DIR / "last_bg.txt").read_text()
+    except Exception:
+        return ""
 
 
 # l'interface appelle une fonction Python

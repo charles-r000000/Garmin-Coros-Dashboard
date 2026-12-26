@@ -16,12 +16,17 @@ public class CheckJob extends JobService {
     } catch (Exception e) { android.util.Log.e("Coros", "planification", e); }
   }
 
+  // exécute la vérification (tâche planifiée ou alarme)
+  static void check(Context c) {
+    try {
+      if (!Python.isStarted()) Python.start(new AndroidPlatform(c.getApplicationContext()));
+      Python.getInstance().getModule("coros").callAttr("background", c.getApplicationContext());
+    } catch (Exception e) { android.util.Log.e("Coros", "veille", e); }
+  }
+
   @Override public boolean onStartJob(JobParameters p) {
     new Thread(() -> {
-      try {
-        if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
-        Python.getInstance().getModule("coros").callAttr("background", getApplicationContext());
-      } catch (Exception e) { android.util.Log.e("Coros", "veille", e); }
+      check(getApplicationContext());
       jobFinished(p, false);
     }).start();
     return true;
