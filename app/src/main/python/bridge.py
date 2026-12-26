@@ -44,6 +44,7 @@ class MobileApi(app.Api):
 
     # efface la session Garmin
     def logout(self):
+        self._stop.set()
         shutil.rmtree(gc.TOKENS, ignore_errors=True)
         activity.page("")
 
@@ -88,6 +89,38 @@ class MobileApi(app.Api):
                             (("deep", "Profond"), ("light", "Léger"), ("rem", "Paradoxal"), ("awake", "Éveil")))
             jclass("fr.charles.garmin.Notifier").show(context, "sleep", "🌙 Ta nuit", text)
             flag.write_text(today)
+
+    # met à jour les stats et le sommeil des 2 derniers jours (app fermée)
+    def _refresh_health(self):
+        g = app.Garmin()
+        g.login(str(gc.TOKENS))
+        by = {h["date"]: h for h in self._health}
+        today = dt.date.today()
+        for i in range(2):
+            d = (today - dt.timedelta(days=i)).isoformat()
+            row = {"date": d}
+            try:
+                s = g.get_stats(d)
+                row.update(steps=s.get("totalSteps"), rhr=s.get("restingHeartRate"),
+                           bb_high=s.get("bodyBatteryHighestValue"),
+                           bb_low=s.get("bodyBatteryLowestValue"),
+                           stress=s.get("averageStressLevel"))
+            except Exception:
+                pass
+            try:
+                sl = g.get_sleep_data(d).get("dailySleepDTO", {})
+                row["sleep_h"] = (sl.get("sleepTimeSeconds") or 0) / 3600 or None
+            except Exception:
+                pass
+            for k, v in (by.get(d) or {}).items():  # garde l'ancienne valeur si la montre n'a rien envoyé
+                if k != "date" and row.get(k) in (None, 0):
+                    row[k] = v
+            by[d] = row
+        health = [by[k] for k in sorted(by)]
+        if health != self._health:
+            self._set_data(self._acts, health)
+            gc.CACHE.write_text(json.dumps({"acts": self._acts, "health": health}), encoding="utf-8")
+            self._js("reload()")
 
     # cherche de nouvelles activités
     def _check(self):
@@ -161,10 +194,18 @@ def background(c):
     global context
     context = c
     a = get_api()
-    if a._cfg["watch"] and a._acts:
-        a._check()
-    if a._cfg["watch"] and gc.TOKENS.exists():
+    a._cfg = gc.load_settings()
+    if not a._cfg["watch"] or not gc.TOKENS.exists():
+        return
+    try:
+        a._refresh_health()
+    except Exception:
+        pass
+    a._check()
+    try:
         a._morning()
+    except Exception:
+        pass
 
 
 # l'interface appelle une fonction Python

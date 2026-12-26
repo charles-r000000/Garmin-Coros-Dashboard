@@ -149,6 +149,8 @@ main{padding:0 12px 80px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.splogo,.splogo circle,.splogo path,.sptitle{animation:none!important}.splogo circle,.splogo path{stroke-dashoffset:0!important}}
 </style>
+<style>#gate{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate .gb{width:100%;max-width:420px;padding:24px}#gate .logo{justify-content:center;margin-bottom:8px}</style>
+<div id="gate" hidden><div class="card gb"><div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="13" stroke="#ff4a40" stroke-width="4"/><path d="M9 19l5-6 4 4 5-6" stroke="var(--fg)" stroke-width="2.5"/></svg>Coros Dashboard</div><p class="demo" style="text-align:center;margin:0 0 12px">Connecte ton compte COROS pour synchroniser tes activités.</p><div class="form"><button class="send" id="cbtn">Se connecter avec COROS</button><span class="demo" id="cgmsg"></span></div></div></div>
 <header>
  <div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="13" stroke="#ff4a40" stroke-width="4"/><path d="M9 19l5-6 4 4 5-6" stroke="var(--fg)" stroke-width="2.5"/></svg>Coros Dashboard</div>
  <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="prev">Prévision</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
@@ -338,12 +340,12 @@ const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interv
 function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;computeFit();RI=acts.length-1;buildPick()}
 function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.label}${a.km?', '+a.km.toFixed(1)+' km':''}, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
-const setStatus=m=>{$('status').textContent=m};
+const setStatus=m=>{$('status').textContent=m;const g=$('cgmsg');if(g&&!$('gate').hidden)g.textContent=m};
 // saisie du code de sécurité
 function askMfa(){$('mfac').value='';$('mfa').showModal()}
 $('mfaok').onclick=()=>pywebview.api.mfa_submit($('mfac').value);
 // recharge les données
-async function reload(){const S=await pywebview.api.get_state();CONN=!!S.connected;setData(S);render()}
+async function reload(){const S=await pywebview.api.get_state();const was=CONN;CONN=!!S.connected;setData(S);$('gate').hidden=CONN;render();if(CONN&&!was)show('dash')}
 $('send').onclick=async e=>{const b=e.target;b.textContent='Envoi en cours…';const m=await pywebview.api.send_recap(acts[RI].id);setStatus(m);b.textContent='Terminé';setTimeout(()=>b.textContent='Envoyer sur mon téléphone',3000)};
 $('win').onclick=()=>pywebview.api.open_popup(acts[RI].id);
 const avg=(L,f)=>{const v=L.map(f).filter(x=>x!=null&&!isNaN(x));return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
@@ -442,10 +444,11 @@ $('wbtn').onclick=()=>pywebview.api.open_workouts();
 async function init(){
  await new Promise(r=>window.pywebview&&window.pywebview.api?r():addEventListener('pywebviewready',r));
  const S=await pywebview.api.get_state();CONN=!!S.connected;setData(S);
+ if(!CONN){$('gate').hidden=false;return}
  if(WK){document.body.classList.add('pop');show('wk');return}
  if(POP){document.body.classList.add('pop');$('pbar').hidden=false;const i=acts.findIndex(a=>a.id==decodeURIComponent(location.hash.slice(7)));if(i>=0)RI=i;
   $('pmain').onclick=()=>pywebview.api.focus_main();$('pclose').onclick=()=>pywebview.api.close_popup();show('recap');return}
- show(location.hash=='#nuits'?'nuits':acts.length?'dash':'set')}
+ show(location.hash=='#nuits'?'nuits':'dash')}
 // masque les cartes sans données
 const hide=(id,v)=>{const c=$(id).closest('.card');c.hidden=v};
 const dash0=drawDash,recap0=drawRecap,rec0=drawRec;
@@ -494,6 +497,7 @@ drawSet=()=>{$('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se
 $('save').onclick=async()=>{CFG=cfg2();try{CFG=await pywebview.api.save_settings(CFG);$('regmsg').textContent='Réglages enregistrés.'}catch(e){$('regmsg').textContent='Erreur : '+e}};
 $('sync').onclick=async()=>{try{if(!CONN){$('smsg').textContent='Ouverture de la page COROS…';await pywebview.api.login()}NIGHTS=null;$('smsg').textContent='Synchronisation…';await reload();$('smsg').textContent='';if(acts.length)show('dash')}catch(e){$('smsg').textContent='Erreur : '+e}};
 $('out').onclick=async()=>{await pywebview.api.logout();location.reload()};
+$('cbtn').onclick=async()=>{try{$('cgmsg').textContent='Ouverture de la page COROS…';await pywebview.api.login();$('cgmsg').textContent='Synchronisation…';NIGHTS=null;await reload();$('cgmsg').textContent=''}catch(e){$('cgmsg').textContent='Erreur : '+e}};
 // onglet Prévision : VO₂max, niveau, allure au seuil, temps prévus, FC au repos et VRC
 let PREV_SEQ=0;
 async function drawPrev(){

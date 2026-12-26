@@ -147,6 +147,8 @@ main{padding:0 12px 80px}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 @media(prefers-reduced-motion:reduce){.splogo,.splogo circle,.splogo path,.sptitle{animation:none!important}}
 </style>
+<style>#gate{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}#gate .gb{width:100%;max-width:420px;padding:24px}#gate .logo{justify-content:center;margin-bottom:8px}</style>
+<div id="gate" hidden><div class="card gb"><div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="var(--bike)" stroke-width="4" stroke-dasharray="56 76" transform="rotate(-90 16 16)"/><circle cx="16" cy="16" r="12" fill="none" stroke="var(--run)" stroke-width="4" stroke-dasharray="19 76" stroke-dashoffset="-56" transform="rotate(-90 16 16)"/><path d="M11 21v-4M16 21v-7M21 21v-10" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/></svg>Garmin Dashboard</div><p class="demo" style="text-align:center;margin:0 0 12px">Connecte ton compte Garmin pour synchroniser tes activités.</p><div class="form"><input id="gem" type="email" placeholder="E-mail Garmin" autocomplete="username"><input id="gpw" type="password" placeholder="Mot de passe" autocomplete="current-password"><button class="send" id="gbtn">Se connecter</button><button class="send alt" id="gjet">Connexion de secours (jetons du PC)</button><span class="demo" id="gmsg"></span><span class="demo">Le mot de passe n’est jamais enregistré : seuls des jetons de connexion restent sur ton téléphone.</span></div></div></div>
 <header>
  <div class="logo"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="var(--bike)" stroke-width="4" stroke-dasharray="56 76" transform="rotate(-90 16 16)"/><circle cx="16" cy="16" r="12" fill="none" stroke="var(--run)" stroke-width="4" stroke-dasharray="19 76" stroke-dashoffset="-56" transform="rotate(-90 16 16)"/><path d="M11 21v-4M16 21v-7M21 21v-10" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/></svg>Garmin Dashboard</div>
  <nav id="nav"><button data-t="dash" class="on">Tableau de bord</button><button data-t="recap">Récap</button><button data-t="rec">Records</button><button data-t="wk">Entraînements</button><button data-t="prev">Prévision</button><button data-t="sante">Santé</button><button data-t="set">Réglages</button></nav>
@@ -343,12 +345,12 @@ const cfg2=()=>({...CFG,watch:$('watch').checked,popup:$('popup').checked,interv
 function setData(S){acts=S.acts.map(a=>({...a,date:new Date(a.date),day:Math.round((new Date(a.date).setHours(0,0,0,0)-T0)/864e5)}));HEALTH=S.health.map(h=>({...h,date:new Date(h.date)}));CFG=S.cfg;computeFit();RI=acts.length-1;buildPick()}
 function buildPick(){$('pick').innerHTML=acts.map((a,i)=>[a,i]).slice(-30).reverse().map(([a,i])=>`<option value="${i}">${a.date.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}, ${a.sport=='run'?'course':'vélo'}, ${a.km.toFixed(1)} km, ${a.name}</option>`).join('');$('pick').value=RI}
 $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
-const setStatus=m=>{$('status').textContent=m};
+const setStatus=m=>{$('status').textContent=m;const g=$('gmsg');if(g&&!$('gate').hidden)g.textContent=m};
 // saisie du code de sécurité
 function askMfa(){$('mfac').value='';$('mfa').showModal()}
 $('mfaok').onclick=()=>pywebview.api.mfa_submit($('mfac').value);
 // recharge les données
-async function reload(){const S=await pywebview.api.get_state();CONN=!!S.connected;setData(S);render()}
+async function reload(){const S=await pywebview.api.get_state();const was=CONN;CONN=!!S.connected;setData(S);$('gate').hidden=CONN;render();if(CONN&&!was)show('dash')}
 $('send').onclick=async e=>{const b=e.target;b.textContent='Envoi en cours…';const m=await pywebview.api.send_recap(acts[RI].id);setStatus(m);b.textContent='Terminé';setTimeout(()=>b.textContent='Envoyer sur mon téléphone',3000)};
 $('win').onclick=()=>pywebview.api.open_popup(acts[RI].id);
 const avg=(L,f)=>{const v=L.map(f).filter(x=>x!=null&&!isNaN(x));return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
@@ -380,6 +382,8 @@ function drawSet(){const c=CFG;$('watch').checked=c.watch;$('popup').checked=c.p
  $('out').hidden=!CONN;$('sync').textContent=CONN?'Synchroniser':'Se connecter';
  const f=$('sync').parentNode;f.querySelector('.demo').hidden=CONN;const j=$('jet');if(j)j.hidden=CONN}
 let CONN=false;
+$('gbtn').onclick=()=>{const e=$('gem').value.trim(),p=$('gpw').value;if(!e||!p){$('gmsg').textContent='Remplis l’e-mail et le mot de passe.';return}$('gpw').value='';pywebview.api.sync(e,p)};
+$('gjet').onclick=()=>{const t=prompt('Colle le contenu de garmin_tokens.json (PC)');if(t){$('gmsg').textContent='Connexion avec les jetons…';pywebview.api.import_tokens(t.trim())}};
 $('out').onclick=()=>pywebview.api.logout();
 $('save').onclick=async()=>{CFG=cfg2();await pywebview.api.save_settings(CFG);$('smsg').textContent='Réglages enregistrés.'};
 $('sync').onclick=()=>{pywebview.api.sync($('em').value.trim(),$('pw').value);$('pw').value=''};
@@ -448,7 +452,8 @@ $('wbtn').onclick=()=>pywebview.api.open_workouts();
 // appelé à l'ouverture de l'application
 async function init(){
  await new Promise(r=>window.pywebview&&window.pywebview.api?r():addEventListener('pywebviewready',r));
- const S=await pywebview.api.get_state();CONN=!!S.connected;setData(S);$('em').value=S.email||'';
+ const S=await pywebview.api.get_state();CONN=!!S.connected;setData(S);$('em').value=$('gem').value=S.email||'';
+ if(!CONN){$('gate').hidden=false;return}
  if(WK){document.body.classList.add('pop');show('wk');return}
  if(POP){document.body.classList.add('pop');$('pbar').hidden=false;const i=acts.findIndex(a=>a.id==decodeURIComponent(location.hash.slice(7)));if(i>=0)RI=i;
   $('pmain').onclick=()=>pywebview.api.focus_main();$('pclose').onclick=()=>pywebview.api.close_popup();show('recap');return}
