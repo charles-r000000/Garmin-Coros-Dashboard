@@ -21,6 +21,8 @@ La dernière version de chaque application est dans la release **Dernière versi
 | Garmin Dashboard | `GarminDashboard.apk` |
 | Coros Dashboard | `CorosDashboard.apk` |
 
+Chaque version garde aussi sa propre release (par exemple `v1.14-c1.10`).
+
 ## Compiler
 Chaque mise à jour de `main` compile les deux applications et met à jour la release. Onglet **Actions** > **APK** > artefacts :
 

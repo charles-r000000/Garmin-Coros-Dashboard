@@ -36,13 +36,21 @@ jobs:
         with: {name: GarminDashboard-apk, path: dist}
       - uses: actions/download-artifact@v4
         with: {name: CorosDashboard-apk, path: dist}
-      - name: Publier la release « latest »
+      - name: Publier la release « latest » et la version
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" \
-            --title "Dernière version APK" --notes "APK les plus récents, compilés automatiquement à chaque mise à jour de main."
+          GV=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          CV=$(grep -oP "versionName '\K[^']+" coros/build.gradle)
           cp dist/app-release.apk GarminDashboard.apk
           cp dist/coros-release.apk CorosDashboard.apk
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" \
+            --title "Dernière version APK" --notes "APK les plus récents, compilés automatiquement à chaque mise à jour de main."
           gh release upload latest GarminDashboard.apk CorosDashboard.apk --clobber
+          TAG="v$GV-c$CV"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Garmin $GV · Coros $CV" \
+              --notes "Garmin Dashboard $GV et Coros Dashboard $CV." \
+              GarminDashboard.apk CorosDashboard.apk
+          fi
