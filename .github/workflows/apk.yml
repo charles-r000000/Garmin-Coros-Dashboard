@@ -1,9 +1,10 @@
 name: APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -16,17 +17,29 @@ jobs:
         env:
           CLE: ${{ secrets.KEYSTORE_BASE64 }}
         run: if [ -n "$CLE" ]; then echo "$CLE" | base64 -d > app/cle.p12; else echo "::warning::Secret KEYSTORE_BASE64 absent, clé temporaire"; fi
-      - run: gradle assembleDebug
+      - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
-        with: {name: GarminDashboard-apk, path: app/build/outputs/apk/debug/app-debug.apk}
+        with: {name: GarminDashboard-apk, path: app/build/outputs/apk/release/app-release.apk}
       - uses: actions/upload-artifact@v4
-        with: {name: CorosDashboard-apk, path: coros/build/outputs/apk/debug/coros-debug.apk}
+        with: {name: CorosDashboard-apk, path: coros/build/outputs/apk/release/coros-release.apk}
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: GarminDashboard-apk, path: dist}
+      - uses: actions/download-artifact@v4
+        with: {name: CorosDashboard-apk, path: dist}
       - name: Publier la release « latest »
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" \
             --title "Dernière version APK" --notes "APK les plus récents, compilés automatiquement à chaque mise à jour de main."
-          cp app/build/outputs/apk/debug/app-debug.apk GarminDashboard.apk
-          cp coros/build/outputs/apk/debug/coros-debug.apk CorosDashboard.apk
+          cp dist/app-release.apk GarminDashboard.apk
+          cp dist/coros-release.apk CorosDashboard.apk
           gh release upload latest GarminDashboard.apk CorosDashboard.apk --clobber

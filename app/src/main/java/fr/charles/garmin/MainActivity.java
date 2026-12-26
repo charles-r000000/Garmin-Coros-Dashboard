@@ -30,9 +30,14 @@ public class MainActivity extends Activity {
     web.addJavascriptInterface(this, "Android");
     setContentView(web);
     pool.execute(() -> {
-      bridge = Python.getInstance().getModule("bridge");
-      bridge.callAttr("init", this);
-      ready.countDown();
+      try {
+        bridge = Python.getInstance().getModule("bridge");
+        bridge.callAttr("init", this);
+      } catch (Exception e) {
+        android.util.Log.e("Garmin", "init", e);
+      } finally {
+        ready.countDown();
+      }
     });
     if (android.os.Build.VERSION.SDK_INT >= 33)
       requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -54,7 +59,8 @@ public class MainActivity extends Activity {
   @JavascriptInterface public void call(int id, String name, String args) {
     pool.execute(() -> {
       try {
-        ready.await();
+        ready.await(60, TimeUnit.SECONDS);
+        if (bridge == null) { js("setStatus('Erreur interne')"); return; }
         js("_res(" + id + "," + bridge.callAttr("call", name, args).toString() + ")");
       } catch (Exception e) { js("setStatus('Erreur interne')"); }
     });

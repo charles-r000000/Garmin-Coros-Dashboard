@@ -289,7 +289,7 @@ class Api:
     # envoie toutes les données à l'interface
     def get_state(self):
         email = gc.EMAIL_FILE.read_text().strip() if gc.EMAIL_FILE.exists() else ""
-        return {"acts": act_list(self._df), "health": health_list(self._hf), "cfg": self._cfg, "email": email}
+        return {"acts": act_list(self._df), "health": health_list(self._hf), "cfg": gc.public_settings(self._cfg), "email": email}
 
     # temps prévus en course et VO₂max (onglet Prévision)
     def get_predictions(self):
@@ -338,8 +338,7 @@ class Api:
 
     # enregistre les réglages
     def save_settings(self, cfg):
-        self._cfg = cfg
-        gc.save_settings(cfg)
+        self._cfg = gc.save_settings(cfg)
         self._restart_poll()
         return True
 

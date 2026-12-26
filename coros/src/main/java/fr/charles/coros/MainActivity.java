@@ -18,6 +18,13 @@ public class MainActivity extends Activity {
     if (!Python.isStarted()) Python.start(new AndroidPlatform(this));
     web = new WebView(this);
     web.getSettings().setJavaScriptEnabled(true);
+    web.getSettings().setDomStorageEnabled(true);
+    web.setWebChromeClient(new WebChromeClient());
+    web.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        return !r.getUrl().toString().startsWith(URL);
+      }
+    });
     web.addJavascriptInterface(this, "Android");
     setContentView(web);
     if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -38,8 +45,14 @@ public class MainActivity extends Activity {
   // Appelé par la page : exécute une fonction de coros.py puis renvoie le résultat
   @JavascriptInterface public void call(int id, String name, String arg) {
     pool.execute(() -> {
-      String r = Python.getInstance().getModule("coros").callAttr("call", this, name, arg).toString();
-      runOnUiThread(() -> web.evaluateJavascript("done(" + id + "," + r + ")", null));
+      String r;
+      try {
+        r = Python.getInstance().getModule("coros").callAttr("call", this, name, arg).toString();
+      } catch (Exception e) {
+        r = "{\"error\":\"Erreur interne\"}";
+      }
+      final String res = r;
+      runOnUiThread(() -> web.evaluateJavascript("done(" + id + "," + res + ")", null));
     });
   }
 
@@ -52,9 +65,8 @@ public class MainActivity extends Activity {
       loginView.setWebViewClient(new WebViewClient() {
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
           String u = r.getUrl().toString();
-          if (!u.startsWith("http://localhost:8765/callback")) return false;
-          send(u);
-          return true;
+          if (u.startsWith("http://localhost:8765/callback")) { send(u); return true; }
+          return !u.startsWith("https://");
         }
       });
       addContentView(loginView, new android.view.ViewGroup.LayoutParams(-1, -1));

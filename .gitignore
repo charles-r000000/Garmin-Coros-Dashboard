@@ -4,6 +4,11 @@
 *token*.json
 SECRET_cle.txt
 coros_resultat.json
+coros_session.json
+coros_settings.json
+coros_notif.json
+local.properties
+*.keystore
 .garmin_dashboard/
 build/
 .gradle/

@@ -3,12 +3,14 @@
 import copy
 import json
 import smtplib
+import ssl
 import sys
 import threading
 import urllib.request
 import datetime as dt
 from pathlib import Path
 from email.message import EmailMessage
+from urllib.parse import urlparse
 
 import numpy as np
 import pandas as pd
@@ -190,12 +192,53 @@ def load_settings():
     return cfg
 
 
-# enregistre les réglages
+# secrets des canaux : jamais renvoyés à l'interface
+SECRETS = {"telegram": ("token",), "discord": ("url",), "email": ("pwd",)}
+
+
+# copie des réglages sans les secrets, pour l'interface
+def public_settings(cfg):
+    out = copy.deepcopy(cfg)
+    for key in DEFAULTS:
+        if not isinstance(out.get(key), dict):
+            out[key] = copy.deepcopy(DEFAULTS[key])
+    for key, fields in SECRETS.items():
+        for f in fields:
+            out[key][f] = ""
+    return out
+
+
+# valide les réglages reçus ; garde l'ancien secret si le champ est vide
 def save_settings(cfg):
-    SETTINGS_FILE.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    out = copy.deepcopy(load_settings())
+    if isinstance(cfg, dict):
+        for key in ("watch", "popup"):
+            if key in cfg:
+                out[key] = bool(cfg[key])
+        try:
+            out["interval"] = max(2, min(1440, int(cfg.get("interval", out["interval"]))))
+        except (TypeError, ValueError):
+            pass
+        for key, _, _, fields in CHANNELS:
+            v = cfg.get(key)
+            if not isinstance(v, dict):
+                continue
+            out[key]["on"] = bool(v.get("on", out[key]["on"]))
+            for f, _, secret in fields:
+                x = v.get(f)
+                if not isinstance(x, str):
+                    continue
+                x = x.strip()
+                if secret and not x:
+                    continue
+                out[key][f] = x
+    SETTINGS_FILE.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    return out
 
 
 def post_json(url, payload):
+    if urlparse(url).scheme != "https":
+        raise ValueError("Adresse refusée : https seulement")
     req = urllib.request.Request(url, json.dumps(payload).encode("utf-8"),
                                  {"Content-Type": "application/json", "User-Agent": "GarminDashboard/2.0"})
     urllib.request.urlopen(req, timeout=15).read()
@@ -219,7 +262,7 @@ def send_channel(key, c, title, text):
             srv = smtplib.SMTP_SSL(c["host"].strip(), port, timeout=20)
         else:
             srv = smtplib.SMTP(c["host"].strip(), port, timeout=20)
-            srv.starttls()
+            srv.starttls(context=ssl.create_default_context())
         with srv:
             srv.login(c["user"].strip(), c["pwd"])
             srv.send_message(msg)
@@ -233,7 +276,12 @@ def send_all(cfg, title, text):
                 send_channel(key, cfg[key], title, text)
                 res.append((key, None))
             except Exception as e:
-                res.append((key, str(e)))
+                msg = str(e)
+                for f in SECRETS.get(key, ()):  # ne jamais afficher un secret dans l'erreur
+                    sec = str(cfg[key].get(f) or "")
+                    if len(sec) >= 6:
+                        msg = msg.replace(sec, "***")
+                res.append((key, msg[:200]))
     return res
 
 

@@ -1,5 +1,5 @@
 """Connexion à COROS (accès officiel MCP, OAuth) et lecture des données. Lecture seule."""
-import base64, datetime as dt, hashlib, json, math, os, queue, re, secrets, threading, time
+import base64, datetime as dt, hashlib, html, json, math, os, queue, re, secrets, threading, time
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
@@ -67,8 +67,14 @@ def load_settings():
 
 def save_settings(activity, cfg):
     """Enregistre les réglages cochés dans l'application."""
+    if not isinstance(cfg, dict):
+        cfg = {}
+    try:
+        interval = max(2, min(1440, int(cfg.get("interval", 10))))
+    except (TypeError, ValueError):
+        interval = 10
     out = {"watch": bool(cfg.get("watch", True)), "popup": bool(cfg.get("popup", True)),
-           "interval": int(cfg.get("interval", 10))}
+           "interval": interval}
     with open(SETTINGS_FILE, "w") as f:
         json.dump(out, f)
     return out
@@ -279,7 +285,7 @@ def get_state(activity, _):
                 continue
             sport = "run" if kind in (100, 101, 102, 103) and a["km"] > 0 else \
                     "bike" if 200 <= kind < 300 and a["km"] > 0 else "other"
-            out.append({"id": a["id"], "aid": a["id"], "type": kind, "name": a["name"],
+            out.append({"id": a["id"], "aid": a["id"], "type": kind, "name": html.escape(a["name"]),
                         "label": SPORTS.get(kind, f"Autre sport ({kind})"),
                         "date": a["date"] + "T12:00:00", "sport": sport, "km": a["km"], "min": minutes,
                         "pace": minutes / a["km"] if a["km"] else 0, "kmh": a["km"] / minutes * 60, "z": [0] * 5,
@@ -516,8 +522,14 @@ def connected(activity, _):
 
 
 def call(activity, name, arg):
+    fns = {f.__name__: f for f in (login, get_state, get_nights, predictions, save_settings, detail, page, workout, logout, test_notif)}
+    if name not in fns:
+        return json.dumps({"error": "Action inconnue"})
     try:
-        fn = {f.__name__: f for f in (login, get_state, get_nights, predictions, save_settings, detail, page, workout, logout, test_notif)}[name]
-        return json.dumps({"ok": fn(activity, arg)})
+        try:
+            value = json.loads(arg) if arg else ""
+        except Exception:
+            value = ""
+        return json.dumps({"ok": fns[name](activity, value)})
     except Exception as e:
-        return json.dumps({"error": str(e)})
+        return json.dumps({"error": str(e)[:300]})

@@ -52,6 +52,10 @@ class MobileApi(app.Api):
 
     # les 7 dernières nuits (gardées en cache)
     def get_nights(self):
+        with lock:
+            return self._nights()
+
+    def _nights(self):
         cache_file = gc.DIR / "sleep_v2.json"
         try:
             cache = json.loads(cache_file.read_text())
@@ -264,12 +268,14 @@ def background(c):
         except Exception as e:
             errs.append(str(e)[:200])
         try:
-            if a._morning():
-                msgs.append("Notification de sommeil envoyée")
+            with lock:
+                if a._morning():
+                    msgs.append("Notification de sommeil envoyée")
         except Exception as e:
             errs.append("Sommeil : " + str(e)[:160])
         try:
-            a._refresh_health()
+            with lock:
+                a._refresh_health()
         except Exception as e:
             errs.append("Santé : " + str(e)[:160])
         log_check(" · ".join(msgs) or ("Échec" if errs else "Vérification terminée"), " ; ".join(errs))
@@ -285,12 +291,22 @@ def last_bg():
         return ""
 
 
+# seules ces fonctions peuvent être appelées par l'interface
+CALLS = {"get_state", "get_predictions", "sync", "mfa_submit", "save_settings", "test_channel",
+         "send_recap", "get_route", "get_splits", "get_steps", "get_workouts", "open_workouts",
+         "open_popup", "close_popup", "focus_main", "logout", "get_nights", "test_notif",
+         "import_tokens"}
+
+
 # l'interface appelle une fonction Python
 def call(name, args):
+    if name not in CALLS:
+        return "null"
     try:
-        if name.startswith("_"):
-            return "null"
-        return json.dumps(getattr(api, name)(*json.loads(args)), default=str)
+        return json.dumps(getattr(get_api(), name)(*json.loads(args)), default=str)
     except Exception as e:
-        api._status(f"Erreur : {e}")
+        try:
+            get_api()._status(f"Erreur : {e}")
+        except Exception:
+            pass
         return "null"

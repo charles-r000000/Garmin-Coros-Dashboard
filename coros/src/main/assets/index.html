@@ -6,8 +6,8 @@
 <script>
 // Chaque appel pywebview.api.x(a) exécute la fonction x de coros.py
 (()=>{const P={};let n=0;
-window.done=(i,r)=>{P[i](r);delete P[i]};
-window.pywebview={api:new Proxy({},{get:(_,f)=>(a='')=>new Promise((ok,ko)=>{P[++n]=r=>r.error?ko(r.error):ok(r.ok);Android.call(n,f,String(a))})})}})();
+window.done=(i,r)=>{P[i]&&P[i](r);delete P[i]};
+window.pywebview={api:new Proxy({},{get:(_,f)=>(a='')=>new Promise((ok,ko)=>{P[++n]=r=>r.error?ko(r.error):ok(r.ok);Android.call(n,f,JSON.stringify(a))})})}})();
 </script>
 <style>@media(max-width:600px){body{overflow-x:hidden}table{display:block;overflow-x:auto}}#send,#win{display:none!important}
 [hidden]{display:none!important}
@@ -205,12 +205,11 @@ main{padding:0 12px 80px}
 <section id="nuits" hidden><button class="send alt" onclick="show('sante')">← Santé</button><div id="nl"></div></section>
 <section id="sante" hidden><button class="send" onclick="show('nuits')" style="width:100%;margin-bottom:12px">🌙 Mes nuits de sommeil</button><div class="kpis" id="hk"></div><div class="card" id="hins" style="margin-top:16px"></div><div class="grid" id="hgrid"></div></section>
 <section id="set" hidden><div class="card" style="margin-top:16px"><h3>Compte COROS</h3><div class="form">
-<button class="send" id="sync">Se connecter avec COROS</button><button class="send alt" id="out" hidden>Déconnexion</button><span class="demo" id="smsg"></span></div></div>
+<button class="send" id="sync">Se connecter avec COROS</button><button class="send alt" id="out" hidden>Déconnexion</button><span class="demo" id="smsg"></span><span class="demo">Application non officielle, sans lien avec COROS.</span></div></div>
 <div class="card" style="margin-top:16px"><h3>Nouvelles activités</h3><div class="form"><label><input type="checkbox" id="watch"> Surveiller les nouvelles activités, même application fermée (environ toutes les 15 min)</label><label><input type="checkbox" id="popup"> Envoyer une notification à chaque nouvelle activité</label><label hidden>Vérifier toutes les <select id="interval"><option>5</option><option>10</option><option>30</option><option>60</option></select> minutes</label><button class="send alt" id="bgok" onclick="Android.allowBackground()">Autoriser les vérifications en arrière-plan</button><span class="demo">Si les notifications n’arrivent que quand tu ouvres l’app, touche ce bouton et choisis « Autoriser » ou « Sans restriction ».</span><button class="send alt" id="ntest" onclick="testNotif()">🔔 Tester les notifications</button><span class="demo" id="nmsg"></span></div></div>
 <div class="bar" style="margin-top:16px"><button class="send" id="save">Enregistrer les réglages</button><span class="demo" id="regmsg"></span><span class="demo" id="bglast"></span></div><div class="card" style="margin-top:16px"><h3>Journal des vérifications automatiques</h3><div id="bglog" class="demo">Aucune vérification automatique pour l’instant.</div></div></section>
 </main>
-<dialog id="mfa"><form method="dialog"><p>Code de vérification Garmin</p><input id="mfac" inputmode="numeric" autocomplete="one-time-code"> <button class="send" id="mfaok">Valider</button></form></dialog>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR" crossorigin="anonymous"></script>
 <script>
 const $=id=>document.getElementById(id),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ZC=['#8ecae6','#7ee081','#ffd166','#ff7a45','#ff5d73'];
@@ -345,13 +344,8 @@ $('pick').onchange=e=>{RI=+e.target.value;drawRecap()};
 function busy(on,title,sub){const b=$('busy');if(!b)return;b.hidden=!on;if(on){$('busyt').textContent=title||'Connexion à COROS…';$('busys').textContent=sub||''}}
 function showErr(m){const e=$('errbar');if(!e)return;e.hidden=!m;e.textContent=m?m+' (touche pour fermer)':'';if(m)busy(false)}
 const setStatus=m=>{$('status').textContent=m;const g=$('cgmsg');if(g&&!$('gate').hidden)g.textContent=m};
-// saisie du code de sécurité
-function askMfa(){$('mfac').value='';$('mfa').showModal()}
-$('mfaok').onclick=()=>pywebview.api.mfa_submit($('mfac').value);
 // recharge les données
 async function reload(){const S=await pywebview.api.get_state();const was=CONN;CONN=!!S.connected;setData(S);$('gate').hidden=CONN;if(CONN){busy(false);const e=$('errbar');if(e)e.hidden=true}render();if(CONN&&!was)show('dash')}
-$('send').onclick=async e=>{const b=e.target;b.textContent='Envoi en cours…';const m=await pywebview.api.send_recap(acts[RI].id);setStatus(m);b.textContent='Terminé';setTimeout(()=>b.textContent='Envoyer sur mon téléphone',3000)};
-$('win').onclick=()=>pywebview.api.open_popup(acts[RI].id);
 const avg=(L,f)=>{const v=L.map(f).filter(x=>x!=null&&!isNaN(x));return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
 const hm=h=>{if(h==null)return'–';const m=Math.round(h*60);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')};
 const fmtN=v=>v==null?'–':Math.round(v).toLocaleString('fr-FR'),dl=d=>d.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});
@@ -426,7 +420,7 @@ async function drawNights(){
 async function drawWK(){if(!WKS){$('wlist').innerHTML='Chargement des entraînements…';WKS=(await pywebview.api.get_workouts())||[];WSEL=0}
  const mx=Math.max(1,...WKS.map(w=>w.uses));$('wnote').textContent=WKS.length?'Classés par nombre d’utilisations':'';
  $('wlist').innerHTML=WKS.length?WKS.map((w,i)=>{const c=w.sport=='run'?'var(--run)':'var(--bike)',p=Math.round(w.uses/mx*100);
-  return `<button class="wi${i==WSEL?' on':''}" data-i="${i}" style="--c:${c};background:linear-gradient(90deg,color-mix(in srgb,${c} 22%,transparent) ${p}%,transparent ${p}%)"><b>${w.name}</b><span>${w.uses?w.uses+' séance'+(w.uses>1?'s':''):'Jamais utilisé'}</span></button>`}).join(''):'Aucun entraînement trouvé. Crée-en dans Garmin Connect, puis resynchronise.';
+  return `<button class="wi${i==WSEL?' on':''}" data-i="${i}" style="--c:${c};background:linear-gradient(90deg,color-mix(in srgb,${c} 22%,transparent) ${p}%,transparent ${p}%)"><b>${w.name}</b><span>${w.uses?w.uses+' séance'+(w.uses>1?'s':''):'Jamais utilisé'}</span></button>`}).join(''):'Aucun entraînement trouvé. Crée-en dans COROS, puis resynchronise.';
  document.querySelectorAll('.wi').forEach(b=>b.onclick=()=>{WSEL=+b.dataset.i;drawWK();$('wdet').scrollIntoView({behavior:'smooth'})});
  if(WKS[WSEL])wDetail(WKS[WSEL])}
 // fiche d'un entraînement
@@ -446,7 +440,6 @@ function wDetail(w){['wc1','wsc'].forEach(i=>{if(charts[i]){charts[i].dispose();
  document.querySelectorAll('#wtab .cl').forEach(r=>r.onclick=async()=>{await loadSplits(S[+r.dataset.i],WSP,true);$('wspc').scrollIntoView({behavior:'smooth'})});
  $('wdet').insertAdjacentHTML('afterbegin','<button class="send alt" style="margin-bottom:10px" onclick="$(\'wlist\').scrollIntoView({behavior:\'smooth\'})">↑ Liste des entraînements</button>');
  loadSplits(S[S.length-1],WSP,true)}
-$('wbtn').onclick=()=>pywebview.api.open_workouts();
 // appelé à l'ouverture de l'application
 async function init(){
  await new Promise(r=>window.pywebview&&window.pywebview.api?r():addEventListener('pywebviewready',r));
@@ -471,7 +464,7 @@ drawRecap=()=>{const a=acts[RI],o=!!a&&a.sport=='other';
  $('tiles').innerHTML=[['Distance',a.km,' km'],['FC moyenne',a.hr,' bpm'],['Charge',a.load,'']].filter(t=>t[1]>0).map(t=>`<div class="tile"><span>${t[0]}</span><b>${t[1]}${t[2]}</b></div>`).join('');
  loadSplits(a)};
 drawRec=()=>{rec0();$('seg2').hidden=true;$('pnote').textContent='Calculés sur les 12 derniers mois.'};
-const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // un bloc de texte COROS = une carte
 const cards=t=>t.split(/\n\s*\n/).filter(x=>x.replace(/[=\s-]/g,'')).map(x=>`<div class="card" style="margin-top:12px;white-space:pre-wrap">${esc(x.replace(/^=+$/gm,'').trim())}</div>`).join('');
 async function fill(id,f,arg){$(id).innerHTML='<p class="demo">Chargement…</p>';try{$(id).innerHTML=cards(await pywebview.api[f](arg))}catch(e){$(id).innerHTML=cards('Erreur : '+e)}}
