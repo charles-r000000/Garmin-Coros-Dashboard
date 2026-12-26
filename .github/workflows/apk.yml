@@ -1,5 +1,8 @@
 name: APK
 on: [push, workflow_dispatch]
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
