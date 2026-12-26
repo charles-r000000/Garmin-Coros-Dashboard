@@ -13,8 +13,6 @@ from pathlib import Path
 from email.message import EmailMessage
 from urllib.parse import urlparse
 
-import numpy as np
-import pandas as pd
 import requests
 
 DIR = Path.home() / ".garmin_dashboard"
@@ -274,42 +272,62 @@ def login_error(e):
     return "La connexion a échoué : " + t
 
 
-# transforme les données en tableaux
+# convertit une valeur en nombre, ou None
+def _float(v):
+    try:
+        x = float(v)
+        return None if x != x else x
+    except (TypeError, ValueError):
+        return None
+
+
+# transforme les données en listes triées par date
+HEALTH_COLS = ("steps", "rhr", "sleep_h", "bb_high", "bb_low", "stress")
+
 def build_frames(acts, health):
     rows = []
     for a in acts:
-        km, mn, hr = (a.get("distance") or 0) / 1000, (a.get("duration") or 0) / 60, a.get("averageHR")
+        km, mn = (a.get("distance") or 0) / 1000, (a.get("duration") or 0) / 60
+        hr = _float(a.get("averageHR"))
         load = a.get("activityTrainingLoad") or (mn * (hr / 160) ** 2 * 1.5 if hr else mn * 0.7)
-        r = {"date": pd.to_datetime(a["startTimeLocal"]),
+        try:
+            date = dt.datetime.fromisoformat(str(a["startTimeLocal"]))
+        except ValueError:
+            continue
+        r = {"date": date,
              "sport": sport_of((a.get("activityType") or {}).get("typeKey")),
              "name": a.get("activityName") or "", "km": km, "min": mn, "hr": hr,
              "elev": a.get("elevationGain") or 0, "kcal": a.get("calories") or 0,
              "pace": mn / km if km > 0.5 else None,
              "kmh": km / (mn / 60) if mn > 0 else None, "load": load,
-             "cad": a.get("averageRunningCadenceInStepsPerMinute"), "power": a.get("avgPower"),
-             "vo2": a.get("vO2MaxValue"), "split1k": a.get("fastestSplit_1000"),
-             "split5k": a.get("fastestSplit_5000"),
+             "cad": _float(a.get("averageRunningCadenceInStepsPerMinute")), "power": _float(a.get("avgPower")),
+             "vo2": _float(a.get("vO2MaxValue")), "split1k": _float(a.get("fastestSplit_1000")),
+             "split5k": _float(a.get("fastestSplit_5000")),
              "aid": a.get("activityId"), "id": a["startTimeLocal"], "wid": a.get("workoutId"),
              "pause": (max(a["elapsedDuration"] - a["duration"], 0)
                        if a.get("elapsedDuration") and a.get("duration") else None)}
         for i in range(1, 6):
             r[f"z{i}"] = (a.get(f"hrTimeInZone_{i}") or 0) / 60
         rows.append(r)
-    df = pd.DataFrame(rows)
-    if not df.empty:
-        for c in ["hr", "cad", "power", "vo2", "split1k", "split5k", "pace", "kmh", "pause"]:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
-        df = df.sort_values("date").reset_index(drop=True)
-    hf = pd.DataFrame(health)
-    if not hf.empty:
-        hf["date"] = pd.to_datetime(hf["date"])
-        hf = hf.sort_values("date")
-    return df, hf
+    rows.sort(key=lambda r: r["date"])
+    hf = []
+    for h in health or []:
+        d = dict(h)
+        try:
+            d["date"] = dt.datetime.fromisoformat(str(d.get("date"))[:10])
+        except ValueError:
+            continue
+        for c in HEALTH_COLS:
+            if c in d:
+                d[c] = _float(d[c])
+        hf.append(d)
+    hf.sort(key=lambda r: r["date"])
+    return rows, hf
 
 
 # met une allure en forme
 def fmt_pace(p):
-    if p is None or pd.isna(p):
+    if p is None or p != p:
         return "–"
     s = int(round(p * 60))
     return f"{s // 60}:{s % 60:02d} /km"
@@ -325,12 +343,25 @@ def fmt_dur(m):
 
 
 # calcule condition, fatigue et forme
-def fitness(df):
+def fitness(rows):
     """Fitness (CTL 42 j), fatigue (ATL 7 j) et forme (TSB) à partir de la charge."""
-    s = df.groupby(df.date.dt.normalize())["load"].sum()
-    s = s.reindex(pd.date_range(s.index.min(), pd.Timestamp.now().normalize()), fill_value=0)
-    ctl, atl = s.ewm(alpha=1 / 42, adjust=False).mean(), s.ewm(alpha=1 / 7, adjust=False).mean()
-    return pd.DataFrame({"load": s, "ctl": ctl, "atl": atl, "tsb": ctl - atl})
+    if not rows:
+        return []
+    by = {}
+    for r in rows:
+        day = r["date"].date()
+        by[day] = by.get(day, 0) + (r.get("load") or 0)
+    day, end, ctl, atl, out, first = min(by), dt.date.today(), 0.0, 0.0, [], True
+    while day <= end:
+        load = by.get(day, 0)
+        if first:
+            ctl, atl, first = load, load, False
+        else:
+            ctl += (load - ctl) / 42
+            atl += (load - atl) / 7
+        out.append({"date": day, "load": load, "ctl": ctl, "atl": atl, "tsb": ctl - atl})
+        day += dt.timedelta(days=1)
+    return out
 
 
 # ---------------------------------------------------------------- récap + notifications
@@ -471,53 +502,61 @@ def summary(res):
     return "Récap envoyé : " + " · ".join(f"{k} {'OK' if e is None else 'échec (' + e + ')'}" for k, e in res)
 
 
+# moyenne des valeurs présentes (None ignorés)
+def _mean(vals):
+    v = [x for x in vals if x is not None]
+    return sum(v) / len(v) if v else None
+
+
 # construit le récap d'une activité
-def make_recap(df, i):
-    r = df.loc[i]
-    run = r.sport == "Course"
-    prev = df[(df.sport == r.sport) & (df.index < i)]
-    last = prev.tail(10)
+def make_recap(rows, i):
+    r = rows[i]
+    run = r["sport"] == "Course"
+    prev = [x for x in rows[:i] if x["sport"] == r["sport"]]
+    last = prev[-10:]
     col = "pace" if run else "kmh"
-    emoji = {"Course": "🏃", "Vélo": "🚴"}.get(r.sport, "🏅")
-    spd = fmt_pace(r.pace) if run else (f"{r.kmh:.1f} km/h" if pd.notna(r.kmh) else "–")
-    L = [("📅", f"{JOURS[r.date.dayofweek]} {r.date:%d/%m à %Hh%M}"),
-         ("📏", f"{r.km:.1f} km en {fmt_dur(r['min'])} ({spd})")]
-    if pd.notna(r.hr):
-        L.append(("❤️", f"FC moyenne {r.hr:.0f} bpm"))
+    emoji = {"Course": "🏃", "Vélo": "🚴"}.get(r["sport"], "🏅")
+    spd = fmt_pace(r["pace"]) if run else (f"{r['kmh']:.1f} km/h" if r["kmh"] is not None else "–")
+    L = [("📅", f"{JOURS[r['date'].weekday()]} {r['date']:%d/%m à %Hh%M}"),
+         ("📏", f"{r['km']:.1f} km en {fmt_dur(r['min'])} ({spd})")]
+    if r["hr"] is not None:
+        L.append(("❤️", f"FC moyenne {r['hr']:.0f} bpm"))
     z = [r[f"z{k}"] for k in range(1, 6)]
     if sum(z) > 0:
-        k = int(np.argmax(z))
+        k = max(range(5), key=lambda j: z[j])
         L.append(("📊", f"Zone principale : Z{k + 1} ({z[k] / sum(z) * 100:.0f} %)"))
-    L.append(("⛰️", f"D+ {r.elev:.0f} m · {r.kcal:.0f} kcal · charge {r.load:.0f}"))
+    L.append(("⛰️", f"D+ {r['elev']:.0f} m · {r['kcal']:.0f} kcal · charge {r['load']:.0f}"))
     if len(last) >= 3:
-        if pd.notna(r[col]) and last[col].notna().any():
-            d = r[col] - last[col].mean()
+        recent = _mean(x[col] for x in last)
+        if r[col] is not None and recent is not None:
+            d = r[col] - recent
             if run:
                 L.append(("⚡", f"{abs(d * 60):.0f} s/km plus {'rapide' if d < 0 else 'lent'} que ta moyenne récente"))
             else:
                 L.append(("⚡", f"{abs(d):.1f} km/h plus {'rapide' if d > 0 else 'lent'} que ta moyenne récente"))
-        if last.km.mean() > 0:
-            L.append(("📈", f"Distance {(r.km / last.km.mean() - 1) * 100:+.0f} % vs ta moyenne récente"))
-    paused = pd.notna(r.pause) and r.pause > 60
+        km_recent = _mean(x["km"] for x in last)
+        if km_recent:
+            L.append(("📈", f"Distance {(r['km'] / km_recent - 1) * 100:+.0f} % vs ta moyenne récente"))
+    paused = r["pause"] is not None and r["pause"] > 60
     if paused:
-        L.append(("⏸️", f"Pause de {r.pause / 60:.0f} min : sortie non comptée dans les records"))
-    prevc = prev[prev.pause.isna() | (prev.pause <= 60)]
-    if len(prevc) and not paused:
-        if r.km > prevc.km.max():
-            L.append(("🏆", f"Ta plus longue sortie en {r.sport.lower()} !"))
+        L.append(("⏸️", f"Pause de {r['pause'] / 60:.0f} min : sortie non comptée dans les records"))
+    prevc = [x for x in prev if x["pause"] is None or x["pause"] <= 60]
+    if prevc and not paused:
+        if r["km"] > max(x["km"] for x in prevc):
+            L.append(("🏆", f"Ta plus longue sortie en {r['sport'].lower()} !"))
         thr = 5 if run else 20
-        s = prevc[prevc.km >= thr].dropna(subset=[col])
-        if r.km >= thr and pd.notna(r[col]) and not s.empty and (
-                (run and r.pace < s.pace.min()) or (not run and r.kmh > s.kmh.max())):
+        s = [x for x in prevc if x["km"] >= thr and x[col] is not None]
+        if r["km"] >= thr and r[col] is not None and s and (
+                (run and r["pace"] < min(x["pace"] for x in s)) or (not run and r["kmh"] > max(x["kmh"] for x in s))):
             L.append(("🏆", f"Meilleure {'allure' if run else 'vitesse'} sur ≥ {thr} km !"))
-        if r.elev > 0 and r.elev > prevc.elev.max():
+        if r["elev"] > 0 and r["elev"] > max(x["elev"] for x in prevc):
             L.append(("🏆", "Plus gros dénivélé de ta série"))
-    monday = r.date.normalize() - pd.Timedelta(days=r.date.dayofweek)
-    wk = df[(df.date >= monday) & (df.index <= i)]
-    L.append(("🗓️", f"Semaine : {wk.km.sum():.0f} km · {len(wk)} séance(s) · {wk['min'].sum() / 60:.1f} h"))
-    f = fitness(df.loc[:i]).iloc[-1]
-    L.append(("💪", f"Fitness {f.ctl:.0f} · fatigue {f.atl:.0f} · forme {f.tsb:+.0f}"))
-    title = f"{r['name'] or r.sport} · {r.km:.1f} km"
+    monday = r["date"].replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=r["date"].weekday())
+    wk = [x for x in rows[:i + 1] if x["date"] >= monday]
+    L.append(("🗓️", f"Semaine : {sum(x['km'] for x in wk):.0f} km · {len(wk)} séance(s) · {sum(x['min'] for x in wk) / 60:.1f} h"))
+    f = fitness(rows[:i + 1])[-1]
+    L.append(("💪", f"Fitness {f['ctl']:.0f} · fatigue {f['atl']:.0f} · forme {f['tsb']:+.0f}"))
+    title = f"{r['name'] or r['sport']} · {r['km']:.1f} km"
     badges = [("record", b) for a, b in L if a == "🏆"]
     badges += [("good" if "rapide" in b else "bad", b) for a, b in L if a == "⚡"]
     badges += [("info", b) for a, b in L if a == "📈"]

@@ -10,7 +10,6 @@ import threading
 import urllib.parse
 from pathlib import Path
 
-import pandas as pd
 import webview
 
 import garmin_core as gc
@@ -22,33 +21,26 @@ UI = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "ui" / "index.html"
 
 # convertit une valeur en nombre
 def num(v):
-    return None if v is None or pd.isna(v) else float(v)
+    return gc._float(v)
 
 
 # prépare les activités pour l'interface
-def act_list(df):
+def act_list(rows):
     """Activités course et vélo au format attendu par l'interface."""
-    if df.empty:
-        return []
-    d = df[df.sport.isin(["Course", "Vélo"]) & (df.km >= 0.5) & (df["min"] > 0)]
     return [{
-        "id": r["id"], "aid": int(r["aid"]) if pd.notna(r["aid"]) else None,
-        "date": r["date"].isoformat(), "sport": "run" if r.sport == "Course" else "bike",
-        "name": html.escape(str(r["name"])), "km": float(r.km), "min": float(r["min"]),
-        "hr": num(r.hr) or 0, "elev": float(r.elev), "load": float(r.load),
-        "z": [float(r[f"z{k}"]) for k in range(1, 6)], "pace": num(r.pace), "kmh": num(r.kmh),
-        "vo2": num(r.vo2), "s1": num(r.split1k), "pause": num(r.pause),
-        "wid": int(r.wid) if pd.notna(r.wid) else None,
-    } for _, r in d.iterrows()]
+        "id": r["id"], "aid": int(r["aid"]) if r["aid"] is not None else None,
+        "date": r["date"].isoformat(), "sport": "run" if r["sport"] == "Course" else "bike",
+        "name": html.escape(str(r["name"])), "km": float(r["km"]), "min": float(r["min"]),
+        "hr": num(r["hr"]) or 0, "elev": float(r["elev"]), "load": float(r["load"]),
+        "z": [float(r[f"z{k}"]) for k in range(1, 6)], "pace": num(r["pace"]), "kmh": num(r["kmh"]),
+        "vo2": num(r["vo2"]), "s1": num(r["split1k"]), "pause": num(r["pause"]),
+        "wid": int(r["wid"]) if r["wid"] is not None else None,
+    } for r in rows if r["sport"] in ("Course", "Vélo") and r["km"] >= 0.5 and r["min"] > 0]
 
 
 # prépare les données de santé
 def health_list(hf):
-    if hf.empty:
-        return []
-    cols = ["steps", "rhr", "sleep_h", "bb_high", "bb_low", "stress"]
-    return [{"date": r["date"].strftime("%Y-%m-%d"),
-             **{c: (num(r[c]) if c in hf.columns else None) for c in cols}} for _, r in hf.iterrows()]
+    return [{"date": r["date"].strftime("%Y-%m-%d"), **{c: num(r.get(c)) for c in gc.HEALTH_COLS}} for r in hf]
 
 
 LABEL = {"warmup": "Échauffement", "interval": "Effort", "active": "Effort", "recovery": "Récup",
@@ -198,7 +190,7 @@ class Api:
     def __init__(self):
         self._cfg = gc.load_settings()
         self._acts, self._health = [], []
-        self._df, self._hf = pd.DataFrame(), pd.DataFrame()
+        self._df, self._hf = [], []
         self._main, self._popups = None, []
         self._stop = threading.Event()
         self._sp, self._wd = {}, {}
@@ -224,7 +216,10 @@ class Api:
         self._js(f"setStatus({json.dumps(msg)})")
 
     def _index(self, ident):
-        return int(self._df.index[self._df.id == ident][0])
+        for i, r in enumerate(self._df):
+            if r["id"] == ident:
+                return i
+        raise ValueError("Activité introuvable")
 
     # démarrage
     def _boot(self):
@@ -268,9 +263,13 @@ class Api:
         self._set_data(new + self._acts, self._health)
         gc.CACHE.write_text(json.dumps({"acts": self._acts, "health": self._health}), encoding="utf-8")
         self._js("reload()")
-        limit = pd.Timestamp.now() - pd.Timedelta(hours=48)
+        limit = dt.datetime.now() - dt.timedelta(hours=48)
         for a in new:  # pas de récap pour les activités de plus de 48 h
-            if pd.to_datetime(a["startTimeLocal"]) < limit:
+            try:
+                recent = dt.datetime.fromisoformat(str(a["startTimeLocal"])) >= limit
+            except ValueError:
+                recent = False
+            if not recent:
                 continue
             if self._cfg["popup"]:
                 self._popup(a["startTimeLocal"])
@@ -286,8 +285,9 @@ class Api:
     # temps prévus en course et VO₂max (onglet Prévision)
     def get_predictions(self):
         out, vo2 = [], None
-        if not self._df.empty and self._df.vo2.notna().any():
-            vo2 = round(float(self._df.vo2.dropna().iloc[-1]), 1)
+        seen_vo2 = [r["vo2"] for r in self._df if r["vo2"] is not None]
+        if seen_vo2:
+            vo2 = round(float(seen_vo2[-1]), 1)
         try:
             g = Garmin()
             g.login()
@@ -378,11 +378,11 @@ class Api:
     def _extra(self, ident):
         """Splits (et écart à la cible) en texte pour les séances d'entraînement structuré."""
         try:
-            r = self._df.loc[self._index(ident)]
-            if pd.isna(r.wid) or pd.isna(r.aid):
+            r = self._df[self._index(ident)]
+            if r["wid"] is None or r["aid"] is None:
                 return ""
-            run = r.sport == "Course"
-            txt = split_lines(self._splits(int(r.aid), int(r.wid), run), run)
+            run = r["sport"] == "Course"
+            txt = split_lines(self._splits(int(r["aid"]), int(r["wid"]), run), run)
             return "\n\nSplits de l’entraînement :\n" + txt if txt else ""
         except Exception:
             return ""
@@ -409,12 +409,15 @@ class Api:
                 lib[int(w["workoutId"])] = w
         except Exception:
             pass
-        out, d = [], self._df
-        used = d[d.wid.notna() & d.sport.isin(["Course", "Vélo"]) & (d.km >= 0.5)] if not d.empty else d
-        for wid, grp in used.groupby("wid"):
-            grp, w = grp.sort_values("date"), lib.get(int(wid), {})
-            out.append({"wid": int(wid), "name": html.escape(w.get("workoutName") or str(grp.iloc[-1]["name"])),
-                        "sport": "run" if grp.iloc[-1].sport == "Course" else "bike", "uses": len(grp),
+        out, used = [], {}
+        for r in self._df:
+            if r["wid"] is not None and r["sport"] in ("Course", "Vélo") and r["km"] >= 0.5:
+                used.setdefault(r["wid"], []).append(r)
+        for wid, grp in used.items():
+            grp, w, last = sorted(grp, key=lambda x: x["date"]), lib.get(int(wid), {}), None
+            last = grp[-1]
+            out.append({"wid": int(wid), "name": html.escape(w.get("workoutName") or str(last["name"])),
+                        "sport": "run" if last["sport"] == "Course" else "bike", "uses": len(grp),
                         "desc": html.escape(w.get("description") or ""), "steps": html.escape(steps_summary(w)),
                         "sessions": act_list(grp)})
         out.sort(key=lambda x: -x["uses"])
