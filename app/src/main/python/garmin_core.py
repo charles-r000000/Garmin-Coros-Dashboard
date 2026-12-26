@@ -250,7 +250,11 @@ class Garmin:
 def fetch_all(key, _mfa_cb=None):
     save_key(key)
     g = Garmin()
-    g.login()
+    try:
+        g.login()
+    except Exception:
+        logout()  # ne garde jamais une clé refusée
+        raise
     acts = g.get_activities(0, 600)
     health = g.health_range(45)
     slim = [{k: a.get(k) for k in KEEP} for a in acts]
