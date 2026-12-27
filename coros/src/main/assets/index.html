@@ -95,6 +95,7 @@ h2.sec{font:800 26px "Barlow Condensed",sans-serif;margin:26px 0 10px}
 .rc b{display:block;font-size:40px;line-height:1.1;color:var(--c)}
 .rc span{display:block;color:var(--mut);font-size:13px}
 .rc em{position:absolute;right:10px;top:10px;font-style:normal;background:var(--ok);color:#fff;font-size:12px;font-weight:600;padding:1px 9px;border-radius:99px}
+.rc .pc{color:var(--fg);font-size:15px;font-weight:600;margin:-2px 0 2px}
 @media(max-width:900px){.grid{grid-template-columns:1fr}.w2,.w3{grid-column:auto}.hero h1{max-width:100%}.hero svg{opacity:.35;width:100%}.big{font-size:80px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){
@@ -273,6 +274,12 @@ function trend(id,s,key,col,fmt,inv){const k=C(),d=acts.filter(a=>a.sport==s&&a.
   xAxis:{type:'time',...ax(k,{splitLine:{show:false}})},yAxis:{type:'value',scale:true,inverse:inv,...ax(k,{axisLabel:{color:k.mut,formatter:fmt}})},
   series:[{type:'scatter',symbolSize:8,itemStyle:{color:col,opacity:.85},data:d.map(a=>[+a.date,a[key]])},{type:'line',smooth:true,showSymbol:false,silent:true,lineStyle:{color:k.fg,width:2},data:ma}]})}
 
+// records par distance : temps record et allure (course) ou vitesse (vélo)
+const DISTS={run:[[1,'1 km'],[5,'5 km'],[10,'10 km'],[21.0975,'semi-marathon'],[42.195,'marathon']],bike:[[20,'20 km'],[50,'50 km'],[100,'100 km']]};
+function distTime(a,d){return a.km>=d&&a.pace?a.pace*60*d:null}
+const tfmt=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
+// libellés des distances où l'activité bat tous les records précédents
+function newRecs(a,prev){const out=[];DISTS[a.sport].forEach(([d,l])=>{const t=distTime(a,d);if(t==null)return;const P=prev.map(x=>distTime(x,d)).filter(v=>v!=null);if(P.length&&t<Math.min(...P))out.push(l)});return out}
 // onglet Récap
 function drawRecap(){if(!acts[RI]){$('hero').innerHTML='<p>Aucune activité de course ou de vélo pour l’instant.</p>';return}const a=acts[RI],k=C(),run=a.sport=='run',col=run?k.run:k.bike,key=run?'pace':'kmh';
  const pv=acts.slice(0,RI).filter(x=>x.sport==a.sport).slice(-10),s=RI*1.7,okc=clean(a),pc=acts.slice(0,RI).filter(x=>x.sport==a.sport&&clean(x));
@@ -282,9 +289,9 @@ function drawRecap(){if(!acts[RI]){$('hero').innerHTML='<p>Aucune activité de c
  $('tiles').style.setProperty('--c',col);
  $('tiles').innerHTML=[['Durée',fd(a.min)],[run?'Allure':'Vitesse',run?fp(a.pace)+' /km':a.kmh.toFixed(1)+' km/h'],['FC moyenne',Math.round(a.hr)+' bpm'],['Dénivelé positif',Math.round(a.elev)+' m'],['Charge',Math.round(a.load)]].filter(x=>!/^0 /.test(x[1])&&x[1]!==0).map(([l,v])=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`).join('');
  const cp=[];
- if(pv.length>2){const m=mean(pv,key),df=a[key]-m,fast=run?df<0:df>0,txt=run?Math.abs(df*60).toFixed(0)+' s/km':Math.abs(df).toFixed(1)+' km/h',dp=Math.round((a.km/mean(pv,'km')-1)*100),thr=run?5:20,b=pc.filter(x=>x.km>=thr);
+ if(pv.length>2){const m=mean(pv,key),df=a[key]-m,fast=run?df<0:df>0,txt=run?Math.abs(df*60).toFixed(0)+' s/km':Math.abs(df).toFixed(1)+' km/h',dp=Math.round((a.km/mean(pv,'km')-1)*100);
   if(okc&&pc.length&&a.km>Math.max(...pc.map(x=>x.km)))cp.push(['gold','★ Ta plus longue sortie à '+(run?'pied':'vélo')]);
-  if(okc&&a.km>=thr&&b.length&&(run?a.pace<Math.min(...b.map(x=>x.pace)):a.kmh>Math.max(...b.map(x=>x.kmh))))cp.push(['gold','★ Meilleure '+(run?'allure':'vitesse')+' sur '+thr+' km et plus']);
+  if(okc)newRecs(a,pc).forEach(l=>cp.push(['gold','★ Nouveau record '+l]));
   cp.push([fast?'good':'bad',txt+(fast?' plus rapide':' plus lent')+' que ta moyenne']);cp.push(['info','Distance '+(dp>=0?'+':'')+dp+' % par rapport à ta moyenne'])}
  if(a.wid)cp.push(['info','Séance d’entraînement structuré']);if(!okc)cp.push(['bad','Pause de '+Math.round(a.pause/60)+' min : sortie non comptée dans les records']);else if(a.pause!=null)cp.push(['info','Sortie sans arrêt']);
  $('chips').innerHTML=cp.map(([c,t])=>`<span class="chip ${c}">${t}</span>`).join('');
@@ -309,13 +316,13 @@ async function loadRoute(a){if(!a.aid)return;const R=await pywebview.api.get_rou
 // onglet Records
 function drawRec(){const k=C(),R=acts.filter(a=>a.sport=='run'&&(!OFF||clean(a))),B=acts.filter(a=>a.sport=='bike'&&(!OFF||clean(a))),rc=T0-30*864e5;
  $('pnote').textContent=!acts.some(a=>a.pause!=null)?'Resynchronise pour détecter les pauses.':OFF?acts.filter(a=>!clean(a)).length+' sortie(s) avec pause ignorée(s).':'Les sorties avec une pause sont signalées en rouge.';
- const it=(s,l,a,v)=>a?`<div class="rc" style="--c:var(--${s})"><i class="bd"></i><small>${l}</small><b>${v}</b><span>${fdate(a.date)}</span><span>${a.name}</span>${clean(a)?'':`<span class="pz">Avec pause de ${Math.round(a.pause/60)} min</span>`}${a.date>=rc?'<em>Nouveau</em>':''}</div>`:'';
+ const it=(s,l,a,v,x)=>a?`<div class="rc" style="--c:var(--${s})"><i class="bd"></i><small>${l}</small><b>${v}</b>${x?`<span class="pc">${x}</span>`:''}<span>${fdate(a.date)}</span><span>${a.name}</span>${clean(a)?'':`<span class="pz">Avec pause de ${Math.round(a.pause/60)} min</span>`}${a.date>=rc?'<em>Nouveau</em>':''}</div>`:'';
  const mx=(L,f)=>L.reduce((m,x)=>!m||f(x)>f(m)?x:m,null),mn=(L,f)=>L.reduce((m,x)=>!m||f(x)<f(m)?x:m,null);
  const wb=(s,L)=>{if(!L.length)return'';const w=mx(weeks(L),x=>x.run+x.bike);return it(s,'Meilleure semaine',{date:new Date(w.k+6*864e5),name:'Total de la semaine'},Math.round(w.run+w.bike)+' km')};
- const s1=mn(R.filter(x=>x.s1),x=>x.s1),p5=mn(R.filter(x=>x.km>=5),x=>x.pace),p10=mn(R.filter(x=>x.km>=10),x=>x.pace),lr=mx(R,x=>x.km),bk=mx(B,x=>x.km),b50=mx(B.filter(x=>x.km>=50),sp);
- $('rr').innerHTML=it('run','Sortie la plus longue',lr,lr?.km.toFixed(1)+' km')+it('run','Meilleure allure sur 5 km et plus',p5,fp(p5?.pace)+' /km')+it('run','Meilleure allure sur 10 km et plus',p10,fp(p10?.pace)+' /km')+
-  it('run','Meilleur kilomètre',s1,s1&&fp(s1.s1/60))+it('run','Plus gros dénivelé',mx(R,x=>x.elev),Math.round(mx(R,x=>x.elev)?.elev)+' m')+it('run','Plus longue durée',mx(R,x=>x.min),fd(mx(R,x=>x.min)?.min))+wb('run',acts.filter(a=>a.sport=='run'));
- $('rb').innerHTML=it('bike','Sortie la plus longue',bk,bk?.km.toFixed(1)+' km')+it('bike','Meilleure vitesse sur 50 km et plus',b50,(b50?sp(b50).toFixed(1):'')+' km/h')+it('bike','Plus gros dénivélé',mx(B,x=>x.elev),Math.round(mx(B,x=>x.elev)?.elev)+' m')+it('bike','Plus longue durée',mx(B,x=>x.min),fd(mx(B,x=>x.min)?.min))+wb('bike',acts.filter(a=>a.sport=='bike'));
+ const lr=mx(R,x=>x.km),bk=mx(B,x=>x.km);
+ const dcards=(s,L)=>DISTS[s].map(([d,l])=>{let b=null;for(const a of L){const t=distTime(a,d);if(t!=null&&(!b||t<b.t))b={a,t}}return b?it(s,'Record '+l,b.a,tfmt(b.t),s=='run'?'Allure '+fp(b.t/60/d)+' /km':'Vitesse '+(d*3600/b.t).toFixed(1)+' km/h'):''}).join('');
+ $('rr').innerHTML=dcards('run',R)+it('run','Sortie la plus longue',lr,lr?.km.toFixed(1)+' km')+it('run','Plus gros dénivelé',mx(R,x=>x.elev),Math.round(mx(R,x=>x.elev)?.elev)+' m')+it('run','Plus longue durée',mx(R,x=>x.min),fd(mx(R,x=>x.min)?.min))+wb('run',acts.filter(a=>a.sport=='run'));
+ $('rb').innerHTML=dcards('bike',B)+it('bike','Sortie la plus longue',bk,bk?.km.toFixed(1)+' km')+it('bike','Plus gros dénivelé',mx(B,x=>x.elev),Math.round(mx(B,x=>x.elev)?.elev)+' m')+it('bike','Plus longue durée',mx(B,x=>x.min),fd(mx(B,x=>x.min)?.min))+wb('bike',acts.filter(a=>a.sport=='bike'));
  const S=R.slice().sort((x,y)=>x.km-y.km),fr=S.map(x=>[x.km,Math.min(...S.filter(y=>y.km>=x.km).map(y=>y.pace))]),tf=p=>p.value[0].toFixed(1)+' km : '+fp(p.value[1])+' /km';
  ch('p1',{legend:{show:false},tooltip:{trigger:'item',formatter:tf},xAxis:{type:'value',scale:true,...ax(k,{splitLine:{show:false}})},yAxis:{type:'value',scale:true,inverse:true,...ax(k,{axisLabel:{color:k.mut,formatter:fp}})},
   series:[{type:'scatter',symbolSize:8,itemStyle:{color:k.run,opacity:.6},data:R.filter(clean).map(a=>[a.km,a.pace])},{type:'scatter',symbolSize:8,itemStyle:{color:'transparent',borderColor:k.mut,borderWidth:1.5},data:R.filter(a=>!clean(a)).map(a=>[a.km,a.pace])},{type:'line',step:'end',showSymbol:false,data:fr,lineStyle:{color:k.fg,width:2.5}}]});

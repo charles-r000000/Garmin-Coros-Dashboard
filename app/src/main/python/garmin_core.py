@@ -46,7 +46,7 @@ def sport_of(key):
 KEEP = ["activityId", "workoutId", "activityName", "startTimeLocal", "distance", "duration", "elapsedDuration", "movingDuration", "averageHR", "maxHR",
         "elevationGain", "calories", "activityType", "averageRunningCadenceInStepsPerMinute",
         "avgPower", "normPower", "vO2MaxValue", "activityTrainingLoad", "fastestSplit_1000",
-        "fastestSplit_5000"] + [f"hrTimeInZone_{i}" for i in range(1, 6)]
+        "fastestSplit_5000", "fastestSplit_10000", "fastestSplit_21098", "fastestSplit_42195"] + [f"hrTimeInZone_{i}" for i in range(1, 6)]
 
 
 # ---------------------------------------------------------------- accès officiel (Personal API)
@@ -302,7 +302,8 @@ def build_frames(acts, health):
              "kmh": km / (mn / 60) if mn > 0 else None, "load": load,
              "cad": _float(a.get("averageRunningCadenceInStepsPerMinute")), "power": _float(a.get("avgPower")),
              "vo2": _float(a.get("vO2MaxValue")), "split1k": _float(a.get("fastestSplit_1000")),
-             "split5k": _float(a.get("fastestSplit_5000")),
+             "split5k": _float(a.get("fastestSplit_5000")), "split10k": _float(a.get("fastestSplit_10000")),
+             "split21k": _float(a.get("fastestSplit_21098")), "split42k": _float(a.get("fastestSplit_42195")),
              "aid": a.get("activityId"), "id": a["startTimeLocal"], "wid": a.get("workoutId"),
              "pause": (max(a["elapsedDuration"] - a["duration"], 0)
                        if a.get("elapsedDuration") and a.get("duration") else None)}

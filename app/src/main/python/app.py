@@ -33,7 +33,8 @@ def act_list(rows):
         "name": html.escape(str(r["name"])), "km": float(r["km"]), "min": float(r["min"]),
         "hr": num(r["hr"]) or 0, "elev": float(r["elev"]), "load": float(r["load"]),
         "z": [float(r[f"z{k}"]) for k in range(1, 6)], "pace": num(r["pace"]), "kmh": num(r["kmh"]),
-        "vo2": num(r["vo2"]), "s1": num(r["split1k"]), "pause": num(r["pause"]),
+        "vo2": num(r["vo2"]), "s1": num(r["split1k"]), "s5": num(r["split5k"]), "s10": num(r["split10k"]),
+        "s21": num(r["split21k"]), "s42": num(r["split42k"]), "pause": num(r["pause"]),
         "wid": int(r["wid"]) if r["wid"] is not None else None,
     } for r in rows if r["sport"] in ("Course", "Vélo") and r["km"] >= 0.5 and r["min"] > 0]
 
