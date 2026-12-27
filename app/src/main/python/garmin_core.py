@@ -18,6 +18,7 @@ import requests
 DIR = Path.home() / ".garmin_dashboard"
 DIR.mkdir(exist_ok=True)
 CACHE, KEY_FILE, TOKEN_FILE = DIR / "cache.json", DIR / "api_key.txt", DIR / "token.json"
+BLOCK_FILE = DIR / "token_block.json"
 SETTINGS_FILE = DIR / "settings.json"
 BASE = "https://personal.connectapi.garmin.com"
 TOKEN_URL = BASE + "/personalapitoken-service/personal-api/personal-api-key/token"
@@ -51,7 +52,10 @@ KEEP = ["activityId", "workoutId", "activityName", "startTimeLocal", "distance",
 
 # ---------------------------------------------------------------- accès officiel (Personal API)
 class ApiError(Exception):
-    pass
+    # kind : « key » (clé refusée), « limit » (trop de demandes), « net », « garmin »
+    def __init__(self, msg, kind="garmin"):
+        super().__init__(msg)
+        self.kind = kind
 
 
 # clé API personnelle créée sur Garmin Connect Web
@@ -88,11 +92,24 @@ def _jwt_exp(token):
         return 0.0
 
 
+# message et durée d'attente quand Garmin limite les demandes de jeton
+def _limit_error(r):
+    try:
+        wait = int((r.json() or {}).get("retryInSeconds") or 0)
+    except Exception:
+        wait = 0
+    if wait < 0:  # compte bloqué : inutile de redemander tout de suite
+        return ApiError("Garmin bloque les demandes de connexion pour ce compte (trop de tentatives). "
+                        "N'essaie plus pendant plusieurs heures.", "limit"), 3600
+    wait = max(wait, 60)
+    return ApiError(f"Garmin limite les requêtes pour le moment. Réessaie dans {max(1, round(wait / 60))} min.", "limit"), wait
+
+
 # jeton d'accès (24 h), échangé contre la clé et mis en cache
 def bearer(force=False):
     key = load_key()
     if not key:
-        raise ApiError("Aucune clé API Garmin enregistrée.")
+        raise ApiError("Aucune clé API Garmin enregistrée.", "key")
     fp = hashlib.sha256(key.encode()).hexdigest()
     if not force:
         try:
@@ -101,23 +118,49 @@ def bearer(force=False):
                 return c["token"]
         except Exception:
             pass
-    try:
-        r = requests.post(TOKEN_URL, headers={"Authorization": "ApiKey " + key, "Accept": "*/*"}, timeout=30)
-    except requests.RequestException as e:
-        raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.") from e
-    if r.status_code in (401, 403):
-        raise ApiError("Clé API Garmin refusée ou expirée.")
-    if r.status_code == 429:
-        raise ApiError("Garmin limite les requêtes pour le moment.")
-    if not r.ok:
-        raise ApiError(f"Garmin a refusé la demande ({r.status_code}).")
-    token = r.text.strip()
-    exp = _jwt_exp(token) or time.time() + 24 * 3600
-    try:
-        TOKEN_FILE.write_text(json.dumps({"fp": fp, "token": token, "exp": exp}), encoding="utf-8")
-    except Exception:
-        pass
-    return token
+        try:  # Garmin vient de limiter les demandes : attendre sans redemander
+            b = json.loads(BLOCK_FILE.read_text(encoding="utf-8"))
+            if b.get("fp") == fp and float(b.get("until", 0)) > time.time():
+                raise ApiError(b.get("msg") or "Garmin limite les requêtes pour le moment.", "limit")
+        except ApiError:
+            raise
+        except Exception:
+            pass
+    for attempt in range(2):
+        try:
+            r = requests.post(TOKEN_URL, headers={"Authorization": "ApiKey " + key, "Accept": "*/*"}, timeout=30)
+        except requests.RequestException as e:
+            if attempt == 0:
+                time.sleep(1.5)
+                continue
+            raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.", "net") from e
+        if r.status_code == 401:
+            raise ApiError("Clé API Garmin refusée ou expirée. Crée une nouvelle clé sur Garmin Connect Web puis recolle-la. "
+                           "Si elle est active, réessaie plus tard : Garmin refuse parfois une clé valide.", "key")
+        if r.status_code == 429:
+            err, wait = _limit_error(r)
+            try:
+                BLOCK_FILE.write_text(json.dumps({"fp": fp, "until": time.time() + wait, "msg": str(err)}), encoding="utf-8")
+            except Exception:
+                pass
+            raise err
+        if r.status_code >= 500:
+            if attempt == 0:  # erreur passagère de Garmin : une seule nouvelle tentative
+                time.sleep(1.5)
+                continue
+            raise ApiError(f"Garmin est momentanément indisponible (erreur {r.status_code}). Réessaie dans quelques minutes.")
+        if not r.ok:
+            if r.status_code == 403:
+                raise ApiError("Garmin a bloqué la demande (403). Si tu utilises un VPN, coupe-le puis réessaie.")
+            raise ApiError(f"Garmin a refusé la demande ({r.status_code}). Réessaie plus tard.")
+        token = r.text.strip()
+        exp = _jwt_exp(token) or time.time() + 24 * 3600
+        try:
+            TOKEN_FILE.write_text(json.dumps({"fp": fp, "token": token, "exp": exp}), encoding="utf-8")
+            BLOCK_FILE.unlink()
+        except Exception:
+            pass
+        return token
 
 
 def api_get(path, params=None):
@@ -128,15 +171,17 @@ def api_get(path, params=None):
         except ApiError:
             raise
         except requests.RequestException as e:
-            raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.") from e
+            raise ApiError("Impossible de joindre Garmin. Vérifie ta connexion Internet puis réessaie.", "net") from e
         if r.status_code == 401 and attempt == 0:
             continue
         if r.status_code == 429:
-            raise ApiError("Garmin limite les requêtes pour le moment.")
-        if r.status_code == 204 or not r.content:
+            raise ApiError("Garmin limite les requêtes pour le moment. Réessaie dans quelques minutes.", "limit")
+        if r.status_code == 204 or (r.ok and not r.content):
             return None
+        if r.status_code >= 500:
+            raise ApiError(f"Garmin est momentanément indisponible (erreur {r.status_code}). Réessaie dans quelques minutes.")
         if not r.ok:
-            raise ApiError(f"Garmin a refusé la demande ({r.status_code}).")
+            raise ApiError(f"Garmin a refusé la demande ({r.status_code}). Réessaie plus tard.")
         try:
             return r.json()
         except ValueError as e:
@@ -246,13 +291,21 @@ class Garmin:
 
 # connexion puis téléchargement des activités et de la santé
 def fetch_all(key, _mfa_cb=None):
+    key = (key or "").strip() or load_key()  # sans nouvelle clé : réutilise celle enregistrée
+    if not key:
+        raise ApiError("Aucune clé API Garmin enregistrée.", "key")
+    old = load_key()
     save_key(key)
     g = Garmin()
     try:
         g.login()
-    except Exception:
-        logout()  # ne garde jamais une clé refusée
-        raise
+    except ApiError as e:
+        if e.kind == "key":  # clé refusée par Garmin (401) : ne la garde pas
+            if old and old != key:
+                save_key(old)  # remet l'ancienne clé, encore valable
+            else:
+                logout()
+        raise  # sinon (limite, panne, réseau) : la clé reste enregistrée
     acts = g.get_activities(0, 600)
     health = g.health_range(45)
     slim = [{k: a.get(k) for k in KEEP} for a in acts]
@@ -262,6 +315,8 @@ def fetch_all(key, _mfa_cb=None):
 
 # message clair pour un échec de connexion Garmin
 def login_error(e):
+    if isinstance(e, ApiError):
+        return str(e)
     t, low = str(e), str(e).lower()
     if any(k in low for k in ("clé", "api key", "refusée", "expirée")):
         return "Clé API Garmin refusée ou expirée. Crée une nouvelle clé sur Garmin Connect Web puis recolle-la."

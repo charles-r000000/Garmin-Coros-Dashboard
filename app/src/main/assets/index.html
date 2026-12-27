@@ -398,7 +398,7 @@ $('gbtn').onclick=()=>{const k=$('gkey').value.trim();if(!k){showErr('Colle ta c
 $('out').onclick=()=>pywebview.api.logout();
 $('save').onclick=async()=>{CFG=cfg2();await pywebview.api.save_settings(CFG);$('smsg').textContent='Réglages enregistrés.'};
 async function testNotif(){const e=$('nmsg');e.textContent='Envoi…';try{e.textContent=await pywebview.api.test_notif()}catch(err){e.textContent='Erreur : '+err}}
-$('sync').onclick=()=>{const k=$('key').value.trim();if(!k){showErr('Colle ta clé API Garmin.');return}$('errbar').hidden=true;pywebview.api.sync(k);$('key').value=''};
+$('sync').onclick=()=>{const k=$('key').value.trim();if(!CONN&&!k){showErr('Colle ta clé API Garmin.');return}$('errbar').hidden=true;pywebview.api.sync(k);$('key').value=''};
 document.querySelectorAll('#seg2 button').forEach(b=>b.onclick=()=>{OFF=b.dataset.o=='1';document.querySelectorAll('#seg2 button').forEach(x=>x.classList.toggle('on',x==b));drawRec()});
 const SPR={card:'spcard',h:'sph',s:'spsum',c:'spc',t:'spt'},WSP={card:'wspc',h:'wsh',s:'wss',c:'wsc',t:'wst'};
 const SPL={warmup:'Échauffement',interval:'Effort',active:'Effort',recovery:'Récupération',rest:'Repos',cooldown:'Retour au calme',other:'Autre'};
