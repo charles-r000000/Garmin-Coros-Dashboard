@@ -58,6 +58,6 @@ jobs:
           TAG="v$GV-c$CV"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --title "Garmin $GV · Coros $CV" \
-              --notes "Garmin Dashboard $GV et Coros Dashboard $CV." \
-              GarminDashboard.apk CorosDashboard.apk
+              --notes "Garmin Dashboard $GV et Coros Dashboard $CV."
           fi
+          gh release upload "$TAG" GarminDashboard.apk CorosDashboard.apk --clobber
